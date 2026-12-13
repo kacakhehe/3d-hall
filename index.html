@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Hall — 100m × 20m</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0d1117;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      color: #f3f4f6;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Top-left title & specs badge */
+    .hud-header {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 20;
+      background: rgba(13, 17, 26, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 11px 15px;
+      max-width: 315px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    .hud-header h1 {
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .hud-header h1 .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+      box-shadow: 0 0 10px #f59e0b;
+      flex-shrink: 0;
+    }
+    .hud-specs {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      font-size: 11px;
+      color: #cbd5e1;
+    }
+    .spec-pill {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+
+    /* Top-right controls & tour buttons */
+    .top-actions {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 30;
+      display: flex;
+      gap: 8px;
+    }
+    .action-btn {
+      background: rgba(13, 17, 26, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 12px;
+      padding: 9px 13px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      transition: all 0.18s ease;
+    }
+    .action-btn:hover { background: rgba(30, 41, 59, 0.92); border-color: rgba(255,255,255,0.28); }
+    .action-btn.active {
+      background: linear-gradient(135deg, #d97706, #b45309);
+      border-color: #fbbf24;
+      color: #fff;
+    }
+
+    /* Collapsible settings drawer */
+    .controls-panel {
+      position: fixed;
+      top: 62px;
+      right: 16px;
+      z-index: 25;
+      width: 276px;
+      max-height: calc(100vh - 140px);
+      overflow-y: auto;
+      background: rgba(13, 17, 26, 0.84);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 16px 45px rgba(0, 0, 0, 0.5);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+    .controls-panel.collapsed {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-8px) scale(0.98);
+    }
+
+    .section-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: #94a3b8;
+      margin: 12px 0 8px;
+    }
+    .section-title:first-child { margin-top: 2px; }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 2px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 12.5px;
+      color: #e2e8f0;
+    }
+    .toggle-row:last-child { border-bottom: none; }
+    .toggle-row label { cursor: pointer; flex: 1; }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 38px;
+      height: 21px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background-color: rgba(148, 163, 184, 0.35);
+      transition: 0.2s;
+      border-radius: 999px;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 15px;
+      width: 15px;
+      left: 3px;
+      bottom: 3px;
+      background-color: #fff;
+      transition: 0.2s;
+      border-radius: 50%;
+    }
+    input:checked + .slider { background-color: #d97706; }
+    input:checked + .slider:before { transform: translateX(17px); }
+
+    .lighting-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .mood-btn {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
+      border-radius: 9px;
+      padding: 7px 6px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .mood-btn:hover { background: rgba(255, 255, 255, 0.14); }
+    .mood-btn.active {
+      background: linear-gradient(135deg, #d97706, #b45309);
+      border-color: #fbbf24;
+      color: #fff;
+      font-weight: 600;
+    }
+
+    /* Intuitive Bottom Quick-Camera Dock */
+    .camera-dock {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      background: rgba(13, 17, 26, 0.8);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.45);
+      max-width: calc(100vw - 24px);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .camera-dock::-webkit-scrollbar { display: none; }
+    .dock-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #cbd5e1;
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .dock-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+    .dock-btn.active {
+      background: linear-gradient(135deg, #d97706, #b45309);
+      border-color: rgba(251, 191, 36, 0.65);
+      color: #fff;
+      box-shadow: 0 2px 12px rgba(217, 119, 6, 0.45);
+    }
+
+    .nav-tip {
+      position: fixed;
+      bottom: 68px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 15;
+      background: rgba(13, 17, 26, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 11px;
+      color: #94a3b8;
+      white-space: nowrap;
+      pointer-events: none;
+      transition: opacity 0.6s ease;
+    }
+
+    /* 3D floating dimension labels */
+    #labels-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+      overflow: hidden;
+    }
+    .dim-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      background: rgba(13, 17, 26, 0.86);
+      color: #fde68a;
+      border: 1px solid rgba(250, 204, 21, 0.5);
+      border-radius: 7px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(6px);
+    }
+
+    /* Loading overlay */
+    #loader {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: #0d1117;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      transition: opacity 0.45s ease;
+    }
+    #loader.hidden { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 38px;
+      height: 38px;
+      border: 3px solid rgba(255, 255, 255, 0.14);
+      border-top-color: #f59e0b;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 640px) {
+      .hud-header { max-width: calc(100vw - 148px); padding: 9px 11px; }
+      .hud-header h1 { font-size: 13px; }
+      .hud-specs { display: none; }
+      .controls-panel { width: calc(100vw - 32px); max-height: 58vh; }
+      .nav-tip { display: none; }
+      .dock-btn { padding: 6px 10px; font-size: 11.5px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="loader">
+    <div class="spinner"></div>
+    <div style="font-size: 13px; color: #cbd5e1;">Rendering 3D Hall (100m × 20m)...</div>
+  </div>
+
+  <div id="canvas-container"></div>
+  <div id="labels-layer"></div>
+
+  <div class="hud-header">
+    <h1><span class="dot"></span>3D Hall</h1>
+    <div class="hud-specs">
+      <span class="spec-pill">Hall: 100m × 20m</span>
+      <span class="spec-pill">Stage: 10m × 20m</span>
+      <span class="spec-pill">Ceiling: 8m</span>
+    </div>
+  </div>
+
+  <div class="top-actions">
+    <button class="action-btn" id="tourBtn" title="Toggle smooth cinematic tour">
+      <span>▶ Tour</span>
+    </button>
+    <button class="action-btn" id="panelToggle" aria-label="Toggle controls">
+      <span>⚙️ Customize</span>
+    </button>
+  </div>
+
+  <aside class="controls-panel collapsed" id="controlsPanel">
+    <div class="section-title">Hall Elements</div>
+    <div class="toggle-row">
+      <label for="toggleDecor">Wedding Decor & Pelamin</label>
+      <label class="switch"><input type="checkbox" id="toggleDecor" checked><span class="slider"></span></label>
+    </div>
+    <div class="toggle-row">
+      <label for="toggleSideStairs">Side Stairs (Left & Right)</label>
+      <label class="switch"><input type="checkbox" id="toggleSideStairs" checked><span class="slider"></span></label>
+    </div>
+    <div class="toggle-row">
+      <label for="toggleCenterStairs">Center Aisle Stairs</label>
+      <label class="switch"><input type="checkbox" id="toggleCenterStairs" checked><span class="slider"></span></label>
+    </div>
+    <div class="toggle-row">
+      <label for="toggleTables">Guest Banquet Tables</label>
+      <label class="switch"><input type="checkbox" id="toggleTables"><span class="slider"></span></label>
+    </div>
+    <div class="toggle-row">
+      <label for="toggleCutaway">Ceiling Cutaway (Roof Off)</label>
+      <label class="switch"><input type="checkbox" id="toggleCutaway"><span class="slider"></span></label>
+    </div>
+    <div class="toggle-row">
+      <label for="toggleDimensions">Dimension Guides</label>
+      <label class="switch"><input type="checkbox" id="toggleDimensions"><span class="slider"></span></label>
+    </div>
+
+    <div class="section-title">Lighting Mood</div>
+    <div class="lighting-row">
+      <button class="mood-btn active" data-mood="ceremony">Ceremony</button>
+      <button class="mood-btn" data-mood="bright">Bright</button>
+      <button class="mood-btn" data-mood="gala">Evening</button>
+    </div>
+  </aside>
+
+  <div class="nav-tip" id="navTip">Drag to look around · Scroll / Pinch to zoom · Right-drag to pan · WASD to walk</div>
+
+  <nav class="camera-dock" aria-label="Camera views">
+    <button class="dock-btn active" data-view="aisle">Aisle View</button>
+    <button class="dock-btn" data-view="stage">Stage & Pelamin</button>
+    <button class="dock-btn" data-view="sideStairs">Side Stairs</button>
+    <button class="dock-btn" data-view="overview">Full 100m Hall</button>
+    <button class="dock-btn" data-view="topDown">Floor Plan</button>
+    <button class="dock-btn" data-view="entrance">Entrance</button>
+  </nav>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // =========================================================================
+    // 1. HALL DIMENSIONS (1 unit = 1 meter)
+    // =========================================================================
+    const HALL = {
+      length: 100,       // Z: 0 (back wall behind stage) -> 100 (main entrance)
+      width: 20,         // X: -10 (left wall) -> +10 (right wall)
+      height: 8,         // Y: 0 (floor) -> 8 (ceiling)
+      stageLength: 10,   // Z: 0 -> 10
+      stageWidth: 20,    // X: -10 -> +10 (full hall width)
+      stageHeight: 1.2,  // Y: 0 -> 1.2m
+      aisleWidth: 4.4,
+      stairDepth: 2.2,
+      stairSteps: 6
+    };
+
+    // =========================================================================
+    // 2. SCENE, PBR ENVIRONMENT, CAMERA & RENDERER
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0d1117);
+    scene.fog = new THREE.FogExp2(0x141821, 0.0052);
+
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 320);
+    camera.position.set(0, 2.35, 29.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    // Physically based interior reflections for gold, fabrics, and trim
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    scene.environment = pmremGenerator.fromScene(roomEnv, 0.04).texture;
+    scene.environmentIntensity = 0.42;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.maxDistance = 145;
+    controls.minDistance = 1.8;
+    controls.maxPolarAngle = Math.PI * 0.495; // Prevent going underground
+    controls.target.set(0, 2.2, 6.0);
+    controls.update();
+
+    // =========================================================================
+    // 3. HIGH-DETAIL PROCEDURAL PBR TEXTURES (Diffuse + Bump Maps)
+    // =========================================================================
+    function createCeilingTextures() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#e9e7e1';
+      ctx.fillRect(0, 0, 512, 512);
+      // Realistic acoustic pinhole texture
+      for (let i = 0; i < 3200; i++) {
+        const g = 165 + Math.floor(Math.random() * 45);
+        ctx.fillStyle = `rgba(${g},${g},${g - 5},0.28)`;
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+      }
+      // Recessed T-bar aluminum ceiling grid
+      ctx.strokeStyle = '#bcb9b0';
+      ctx.lineWidth = 5;
+      for (let i = 0; i <= 512; i += 128) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+      }
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      for (let i = 4; i <= 512; i += 128) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(10, 50);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+      return map;
+    }
+
+    function createCurtainTextures() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      const b = document.createElement('canvas');
+      b.width = 512; b.height = 512;
+      const bctx = b.getContext('2d');
+
+      const folds = 26;
+      for (let x = 0; x < 512; x++) {
+        const wave = Math.sin((x / 512) * Math.PI * 2 * folds);
+        const subWave = Math.sin((x / 512) * Math.PI * 2 * folds * 2) * 0.25;
+        const v = (wave + subWave) * 0.5 + 0.5;
+        // Soft warm vertical gradient from top shadow to warm stage bounce at bottom
+        const grad = ctx.createLinearGradient(0, 0, 0, 512);
+        const r = Math.round(212 + v * 36);
+        const g = Math.round(209 + v * 35);
+        const bl = Math.round(201 + v * 33);
+        grad.addColorStop(0, `rgb(${r - 14},${g - 14},${bl - 12})`);
+        grad.addColorStop(0.55, `rgb(${r},${g},${bl})`);
+        grad.addColorStop(1, `rgb(${Math.min(255, r + 10)},${Math.min(255, g + 4)},${bl - 6})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, 0, 1, 512);
+
+        const bv = Math.round(v * 255);
+        bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+        bctx.fillRect(x, 0, 1, 512);
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(4, 1);
+      map.colorSpace = THREE.SRGBColorSpace;
+      const bump = new THREE.CanvasTexture(b);
+      bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+      bump.repeat.set(4, 1);
+      return { map, bump };
+    }
+
+    function createCarpetTexture(baseHex, accentRgba, repeatX, repeatY) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Subtle woven carpet fiber & damask pattern
+      ctx.strokeStyle = accentRgba;
+      ctx.lineWidth = 1.5;
+      for (let y = 0; y < 256; y += 32) {
+        for (let x = 0; x < 256; x += 32) {
+          ctx.beginPath();
+          ctx.moveTo(x + 16, y + 4);
+          ctx.lineTo(x + 28, y + 16);
+          ctx.lineTo(x + 16, y + 28);
+          ctx.lineTo(x + 4, y + 16);
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+      for (let i = 0; i < 4500; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.075)';
+        ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    function createGoldCarvedTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createRadialGradient(256, 256, 40, 256, 256, 360);
+      grad.addColorStop(0, '#ffd884');
+      grad.addColorStop(0.55, '#d89b32');
+      grad.addColorStop(1, '#9c6614');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Ornate Islamic/Malay geometric gold trellis
+      ctx.strokeStyle = 'rgba(255, 244, 200, 0.42)';
+      ctx.lineWidth = 3;
+      const step = 64;
+      for (let y = 0; y <= 512; y += step) {
+        for (let x = 0; x <= 512; x += step) {
+          ctx.beginPath();
+          ctx.arc(x, y, 22, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x - 32, y); ctx.lineTo(x, y - 32); ctx.lineTo(x + 32, y); ctx.lineTo(x, y + 32);
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 1.4);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createStageSkirtTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#f2ede3';
+      ctx.fillRect(0, 0, 512, 256);
+
+      // Carved white balustrade molding frames
+      ctx.strokeStyle = '#c8baa0';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(14, 14, 484, 228);
+      ctx.strokeStyle = '#dfd5c3';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(28, 28, 456, 200);
+
+      // Decorative kerawang diamond & arch motifs
+      ctx.strokeStyle = '#bba887';
+      ctx.lineWidth = 4;
+      for (let x = 64; x <= 448; x += 64) {
+        ctx.beginPath();
+        ctx.arc(x, 128, 22, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x, 60); ctx.lineTo(x + 24, 128); ctx.lineTo(x, 196); ctx.lineTo(x - 24, 128);
+        ctx.closePath();
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.repeat.set(8, 1);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // =========================================================================
+    // 4. TOGGLEABLE SCENE GROUPS
+    // =========================================================================
+    const hallStructureGroup = new THREE.Group();
+    const ceilingGroup = new THREE.Group();
+    const sideStairsGroup = new THREE.Group();
+    const centerStairsGroup = new THREE.Group();
+    const weddingDecorGroup = new THREE.Group();
+    const tablesGroup = new THREE.Group();
+    const dimensionsGroup = new THREE.Group();
+
+    scene.add(
+      hallStructureGroup,
+      ceilingGroup,
+      sideStairsGroup,
+      centerStairsGroup,
+      weddingDecorGroup,
+      tablesGroup,
+      dimensionsGroup
+    );
+    tablesGroup.visible = false;
+    dimensionsGroup.visible = false; // Clean photorealistic view on load; toggle on anytime
+
+    // =========================================================================
+    // 5. ARCHITECTURAL & STAGE LIGHTING
+    // =========================================================================
+    const ambientLight = new THREE.AmbientLight(0xfff8ee, 0.55);
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(0xf6f8ff, 0x3b352c, 0.55);
+    scene.add(hemiLight);
+
+    // Main directional key light casting soft shadows across the stage & aisle
+    const keyLight = new THREE.DirectionalLight(0xfff3de, 0.85);
+    keyLight.position.set(7, 14, 24);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 85;
+    keyLight.shadow.camera.left = -16;
+    keyLight.shadow.camera.right = 16;
+    keyLight.shadow.camera.top = 24;
+    keyLight.shadow.camera.bottom = -20;
+    keyLight.shadow.bias = -0.0004;
+    scene.add(keyLight);
+
+    // Warm theatrical SpotLight aimed right at the Bridal Sofa (Pelamin)
+    const pelaminSpot = new THREE.SpotLight(0xffcb74, 95, 26, Math.PI / 4.2, 0.65, 1.4);
+    pelaminSpot.position.set(0, 7.2, 11.5);
+    pelaminSpot.target.position.set(0, 1.8, 3.8);
+    pelaminSpot.castShadow = true;
+    pelaminSpot.shadow.mapSize.set(1024, 1024);
+    pelaminSpot.shadow.bias = -0.0004;
+    scene.add(pelaminSpot, pelaminSpot.target);
+
+    // Warm amber uplights washing the gold pelamin backdrop
+    const stageWarm1 = new THREE.PointLight(0xffae3d, 38, 18, 1.5);
+    stageWarm1.position.set(0, 3.8, 3.8);
+    scene.add(stageWarm1);
+
+    const stageWarm2 = new THREE.PointLight(0xffcc7a, 24, 16, 1.5);
+    stageWarm2.position.set(-5.8, 3.6, 5.2);
+    scene.add(stageWarm2);
+
+    const stageWarm3 = new THREE.PointLight(0xffcc7a, 24, 16, 1.5);
+    stageWarm3.position.set(5.8, 3.6, 5.2);
+    scene.add(stageWarm3);
+
+    // Balanced overhead ceiling light pools down the 100m hall
+    const hallFillLights = [];
+    for (let z = 18; z <= 92; z += 18) {
+      const pl = new THREE.PointLight(0xf3f7ff, 26, 36, 1.45);
+      pl.position.set(0, 7.1, z);
+      scene.add(pl);
+      hallFillLights.push(pl);
+    }
+
+    // =========================================================================
+    // 6. HALL ARCHITECTURE (100m × 20m × 8m)
+    // =========================================================================
+    const blueCarpetTex = createCarpetTexture('#1e4273', 'rgba(130, 180, 240, 0.12)', 10, 48);
+    const blueCarpetMat = new THREE.MeshStandardMaterial({
+      map: blueCarpetTex,
+      bumpMap: blueCarpetTex,
+      bumpScale: 0.015,
+      roughness: 0.94,
+      metalness: 0.02
+    });
+    const creamCarpetTex = createCarpetTexture('#e2cca7', 'rgba(168, 136, 92, 0.14)', 2, 36);
+    const creamCarpetMat = new THREE.MeshStandardMaterial({
+      map: creamCarpetTex,
+      bumpMap: creamCarpetTex,
+      bumpScale: 0.012,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xefece5, roughness: 0.86 });
+    const panelWallMat = new THREE.MeshStandardMaterial({ color: 0xe4dfd5, roughness: 0.82 });
+    const baseboardMat = new THREE.MeshStandardMaterial({ color: 0x3a2f28, roughness: 0.65 });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a946,
+      roughness: 0.28,
+      metalness: 0.82
+    });
+    const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x4b3121, roughness: 0.52, metalness: 0.08 });
+
+    // Main Hall Floor (100m × 20m)
+    const mainFloor = new THREE.Mesh(new THREE.PlaneGeometry(HALL.width, HALL.length), blueCarpetMat);
+    mainFloor.rotation.x = -Math.PI / 2;
+    mainFloor.position.set(0, 0, HALL.length / 2);
+    mainFloor.receiveShadow = true;
+    hallStructureGroup.add(mainFloor);
+
+    // Exterior dark architectural plaza floor (for cutaway & aerial views)
+    const outerGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(260, 260),
+      new THREE.MeshStandardMaterial({ color: 0x111620, roughness: 0.95 })
+    );
+    outerGround.rotation.x = -Math.PI / 2;
+    outerGround.position.set(0, -0.05, 50);
+    hallStructureGroup.add(outerGround);
+
+    // Left & Right 100m Side Walls
+    const sideWallGeo = new THREE.BoxGeometry(0.35, HALL.height, HALL.length);
+    for (const side of [-1, 1]) {
+      const w = new THREE.Mesh(sideWallGeo, wallMat);
+      w.position.set(side * (HALL.width / 2 + 0.175), HALL.height / 2, HALL.length / 2);
+      w.receiveShadow = true;
+      hallStructureGroup.add(w);
+
+      // Baseboard & crown molding running the full 100m
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, HALL.length), baseboardMat);
+      base.position.set(side * (HALL.width / 2 - 0.04), 0.12, HALL.length / 2);
+      hallStructureGroup.add(base);
+
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, HALL.length), panelWallMat);
+      crown.position.set(side * (HALL.width / 2 - 0.09), HALL.height - 0.11, HALL.length / 2);
+      hallStructureGroup.add(crown);
+    }
+
+    // Back Wall (z=0) & Entrance Wall (z=100)
+    const endWallGeo = new THREE.BoxGeometry(HALL.width + 0.7, HALL.height, 0.35);
+    const backWall = new THREE.Mesh(endWallGeo, wallMat);
+    backWall.position.set(0, HALL.height / 2, -0.175);
+    hallStructureGroup.add(backWall);
+
+    const entranceWall = new THREE.Mesh(endWallGeo, wallMat);
+    entranceWall.position.set(0, HALL.height / 2, HALL.length + 0.175);
+    hallStructureGroup.add(entranceWall);
+
+    // Grand Double Entrance Doors at z = 100
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(5.0, 3.8, 0.48), brassMat);
+    doorFrame.position.set(0, 1.9, HALL.length - 0.02);
+    hallStructureGroup.add(doorFrame);
+
+    for (const side of [-1, 1]) {
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.55, 0.52), darkWoodMat);
+      leaf.position.set(side * 1.14, 1.78, HALL.length - 0.02);
+      hallStructureGroup.add(leaf);
+
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.65, 10), brassMat);
+      handle.position.set(side * 0.22, 1.45, HALL.length - 0.3);
+      hallStructureGroup.add(handle);
+    }
+
+    // Architectural pilasters, acoustic wall panels & warm wall sconces every 10m
+    const pilasterGeo = new THREE.BoxGeometry(0.45, HALL.height, 0.7);
+    const sconceGlassMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0d4,
+      emissive: 0xffb84d,
+      emissiveIntensity: 1.2,
+      roughness: 0.3
+    });
+    for (let z = 10; z <= 90; z += 10) {
+      for (const side of [-1, 1]) {
+        const p = new THREE.Mesh(pilasterGeo, panelWallMat);
+        p.position.set(side * (HALL.width / 2 - 0.16), HALL.height / 2, z);
+        p.castShadow = true;
+        p.receiveShadow = true;
+        hallStructureGroup.add(p);
+
+        // Brass vertical inlay on pilaster
+        const inlay = new THREE.Mesh(new THREE.BoxGeometry(0.04, HALL.height - 0.6, 0.08), brassMat);
+        inlay.position.set(side * (HALL.width / 2 - 0.4), HALL.height / 2, z);
+        hallStructureGroup.add(inlay);
+
+        // Warm wall sconce fixture
+        const sconce = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.55, 12), sconceGlassMat);
+        sconce.position.set(side * (HALL.width / 2 - 0.48), 3.9, z);
+        hallStructureGroup.add(sconce);
+      }
+    }
+
+    // Emergency Side Exits with glowing green EXIT signs
+    const exitSignMat = new THREE.MeshStandardMaterial({
+      color: 0x10b981,
+      emissive: 0x10b981,
+      emissiveIntensity: 1.4
+    });
+    for (const z of [35, 65]) {
+      for (const side of [-1, 1]) {
+        const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.4, 1.8), darkWoodMat);
+        exitDoor.position.set(side * (HALL.width / 2 - 0.04), 1.2, z);
+        hallStructureGroup.add(exitDoor);
+
+        const exitSign = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.55), exitSignMat);
+        exitSign.position.set(side * (HALL.width / 2 - 0.08), 2.75, z);
+        hallStructureGroup.add(exitSign);
+      }
+    }
+
+    // =========================================================================
+    // 7. STAGE (10m length × 20m width × 1.2m height) + STAIRS
+    // =========================================================================
+    const stageSkirtTex = createStageSkirtTexture();
+    const stageSkirtMat = new THREE.MeshStandardMaterial({
+      map: stageSkirtTex,
+      bumpMap: stageSkirtTex,
+      bumpScale: 0.025,
+      roughness: 0.68
+    });
+
+    const stagePlatform = new THREE.Mesh(
+      new THREE.BoxGeometry(HALL.stageWidth, HALL.stageHeight, HALL.stageLength),
+      [wallMat, wallMat, creamCarpetMat, wallMat, stageSkirtMat, wallMat]
+    );
+    stagePlatform.position.set(0, HALL.stageHeight / 2, HALL.stageLength / 2);
+    stagePlatform.receiveShadow = true;
+    stagePlatform.castShadow = true;
+    hallStructureGroup.add(stagePlatform);
+
+    // Polished brass front trim + subtle warm under-lip LED glow along stage edge
+    const stageLip = new THREE.Mesh(new THREE.BoxGeometry(HALL.stageWidth, 0.07, 0.12), brassMat);
+    stageLip.position.set(0, HALL.stageHeight - 0.02, HALL.stageLength + 0.04);
+    hallStructureGroup.add(stageLip);
+
+    // Detailed Staircase builder with recessed warm LED step lights & brass handrails
+    const stepLedMat = new THREE.MeshStandardMaterial({
+      color: 0xffe4a8,
+      emissive: 0xffb84d,
+      emissiveIntensity: 1.5
+    });
+
+    function createStaircase({ width, height, depth, steps, withHandrails = true }) {
+      const group = new THREE.Group();
+      const stepH = height / steps;
+      const stepD = depth / steps;
+      const riserMat = new THREE.MeshStandardMaterial({ color: 0xcab699, roughness: 0.82 });
+
+      for (let i = 0; i < steps; i++) {
+        const currentH = height - i * stepH;
+        const stepMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(width, currentH, stepD + 0.01),
+          [riserMat, riserMat, creamCarpetMat, riserMat, riserMat, riserMat]
+        );
+        stepMesh.position.set(0, currentH / 2, stepD * i + stepD / 2);
+        stepMesh.castShadow = true;
+        stepMesh.receiveShadow = true;
+        group.add(stepMesh);
+
+        // Brushed gold stair nosing
+        const nosing = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.028, 0.04), brassMat);
+        nosing.position.set(0, currentH + 0.005, stepD * (i + 1) - 0.01);
+        group.add(nosing);
+
+        // Subtle warm LED strip tucked beneath each tread nosing
+        const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(width - 0.16, 0.015, 0.015), stepLedMat);
+        ledStrip.position.set(0, currentH - 0.022, stepD * (i + 1) + 0.008);
+        group.add(ledStrip);
+      }
+
+      if (withHandrails) {
+        const railLen = Math.hypot(depth, height);
+        const railAngle = Math.atan2(height, depth);
+        for (const side of [-1, 1]) {
+          const xPos = side * (width / 2 - 0.07);
+          // Baluster posts (top, middle, bottom)
+          const postSpecs = [
+            { z: 0.1, y: height },
+            { z: depth * 0.5, y: height * 0.5 },
+            { z: depth - 0.1, y: 0.1 }
+          ];
+          for (const ps of postSpecs) {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.92, 12), brassMat);
+            post.position.set(xPos, ps.y + 0.46, ps.z);
+            post.castShadow = true;
+            group.add(post);
+
+            const finialBall = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 12), brassMat);
+            finialBall.position.set(xPos, ps.y + 0.94, ps.z);
+            group.add(finialBall);
+          }
+
+          // Top handrail bar
+          const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, railLen + 0.15, 12), brassMat);
+          rail.position.set(xPos, height / 2 + 0.92, depth / 2);
+          rail.rotation.x = Math.PI / 2 + railAngle;
+          rail.castShadow = true;
+          group.add(rail);
+
+          // Lower safety rail bar
+          const midRail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, railLen, 10), brassMat);
+          midRail.position.set(xPos, height / 2 + 0.5, depth / 2);
+          midRail.rotation.x = Math.PI / 2 + railAngle;
+          group.add(midRail);
+        }
+      }
+      return group;
+    }
+
+    // SIDE STAIRS (Left & Right edges of the 20m stage)
+    const leftStair = createStaircase({
+      width: 2.3, height: HALL.stageHeight, depth: HALL.stairDepth, steps: HALL.stairSteps, withHandrails: true
+    });
+    leftStair.position.set(-HALL.width / 2 + 1.25, 0, HALL.stageLength);
+    sideStairsGroup.add(leftStair);
+
+    const rightStair = createStaircase({
+      width: 2.3, height: HALL.stageHeight, depth: HALL.stairDepth, steps: HALL.stairSteps, withHandrails: true
+    });
+    rightStair.position.set(HALL.width / 2 - 1.25, 0, HALL.stageLength);
+    sideStairsGroup.add(rightStair);
+
+    // CENTER CEREMONIAL STAIRS (matching the reference photo)
+    const centerStair = createStaircase({
+      width: HALL.aisleWidth, height: HALL.stageHeight, depth: HALL.stairDepth, steps: HALL.stairSteps, withHandrails: false
+    });
+    centerStair.position.set(0, 0, HALL.stageLength);
+    centerStairsGroup.add(centerStair);
+
+    // =========================================================================
+    // 8. SUSPENDED ACOUSTIC GRID CEILING + RECESSED LED FIXTURES
+    // =========================================================================
+    const ceilingMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(HALL.width, HALL.length),
+      new THREE.MeshStandardMaterial({ map: createCeilingTextures(), roughness: 0.9 })
+    );
+    ceilingMesh.rotation.x = Math.PI / 2;
+    ceilingMesh.position.set(0, HALL.height, HALL.length / 2);
+    ceilingGroup.add(ceilingMesh);
+
+    // Instanced dark housing + glowing LED panel diffusers (4 across × 18 rows)
+    const ledCols = [-6.8, -2.3, 2.3, 6.8];
+    const ledRows = 18;
+    const totalLeds = ledCols.length * ledRows;
+
+    const frameGeo = new THREE.BoxGeometry(1.62, 0.08, 0.56);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b3f47, roughness: 0.5, metalness: 0.4 });
+    const ledFrameInst = new THREE.InstancedMesh(frameGeo, frameMat, totalLeds);
+
+    const ledGeo = new THREE.BoxGeometry(1.48, 0.04, 0.42);
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xeaf4ff,
+      emissiveIntensity: 1.9
+    });
+    const ledInst = new THREE.InstancedMesh(ledGeo, ledMat, totalLeds);
+
+    const dummy = new THREE.Object3D();
+    let lIdx = 0;
+    for (let r = 0; r < ledRows; r++) {
+      const z = 4.2 + r * 5.35;
+      for (const x of ledCols) {
+        dummy.position.set(x, HALL.height - 0.01, z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        ledFrameInst.setMatrixAt(lIdx, dummy.matrix);
+
+        dummy.position.set(x, HALL.height - 0.045, z);
+        dummy.updateMatrix();
+        ledInst.setMatrixAt(lIdx, dummy.matrix);
+        lIdx++;
+      }
+    }
+    ceilingGroup.add(ledFrameInst, ledInst);
+
+    // =========================================================================
+    // 9. PHOTOREALISTIC WEDDING DECOR (MATCHING REFERENCE PHOTO)
+    // =========================================================================
+    // 9a. 3D Sculpted Pleated White Back Curtain (real wavy curtain geometry!)
+    const curtainTex = createCurtainTextures();
+    const curtainGeo = new THREE.PlaneGeometry(HALL.width - 0.1, HALL.height - 0.04, 96, 1);
+    const posAttr = curtainGeo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i);
+      posAttr.setZ(i, Math.sin(x * 7.5) * 0.075); // Real physical fabric folds!
+    }
+    curtainGeo.computeVertexNormals();
+    const backCurtain = new THREE.Mesh(
+      curtainGeo,
+      new THREE.MeshStandardMaterial({
+        map: curtainTex.map,
+        bumpMap: curtainTex.bump,
+        bumpScale: 0.04,
+        roughness: 0.88,
+        side: THREE.DoubleSide
+      })
+    );
+    backCurtain.position.set(0, HALL.height / 2, 0.3);
+    backCurtain.receiveShadow = true;
+    weddingDecorGroup.add(backCurtain);
+
+    // Ornamental carved gold/bronze ceiling crests along top of curtain (4 spaced so center peak stays clean)
+    const antiqueGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xa68238,
+      roughness: 0.34,
+      metalness: 0.78
+    });
+    for (const x of [-7.5, -2.5, 2.5, 7.5]) {
+      const crestGroup = new THREE.Group();
+      crestGroup.position.set(x, HALL.height - 0.28, 0.42);
+      const mainFan = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.56, 7), antiqueGoldMat);
+      mainFan.rotation.x = Math.PI;
+      mainFan.scale.set(1.25, 1, 0.22);
+      crestGroup.add(mainFan);
+
+      const centerGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), brassMat);
+      centerGem.position.set(0, -0.05, 0.14);
+      crestGroup.add(centerGem);
+      weddingDecorGroup.add(crestGroup);
+    }
+
+    // 9b. Central Cream Carpet Walkway (Aisle) with subtle gold edge trim
+    const aisleLen = HALL.length - HALL.stageLength - HALL.stairDepth;
+    const aisleRunner = new THREE.Mesh(new THREE.PlaneGeometry(HALL.aisleWidth, aisleLen), creamCarpetMat);
+    aisleRunner.rotation.x = -Math.PI / 2;
+    aisleRunner.position.set(0, 0.016, HALL.stageLength + HALL.stairDepth + aisleLen / 2);
+    aisleRunner.receiveShadow = true;
+    weddingDecorGroup.add(aisleRunner);
+
+    for (const side of [-1, 1]) {
+      const border = new THREE.Mesh(new THREE.PlaneGeometry(0.08, aisleLen), brassMat);
+      border.rotation.x = -Math.PI / 2;
+      border.position.set(side * (HALL.aisleWidth / 2 - 0.04), 0.019, HALL.stageLength + HALL.stairDepth + aisleLen / 2);
+      weddingDecorGroup.add(border);
+    }
+
+    // 9c. Pelamin (Bridal Dais) on the 10m × 20m Stage
+    const pelaminGroup = new THREE.Group();
+    pelaminGroup.position.set(0, HALL.stageHeight, 2.5);
+    weddingDecorGroup.add(pelaminGroup);
+
+    const goldCarvedTex = createGoldCarvedTexture();
+    const goldBackMat = new THREE.MeshStandardMaterial({
+      map: goldCarvedTex,
+      bumpMap: goldCarvedTex,
+      bumpScale: 0.03,
+      emissive: 0xc27b14,
+      emissiveIntensity: 0.42,
+      roughness: 0.42,
+      metalness: 0.45
+    });
+
+    // Main illuminated golden backdrop wall
+    const pelaminBack = new THREE.Mesh(new THREE.BoxGeometry(12.6, 3.85, 0.28), goldBackMat);
+    pelaminBack.position.set(0, 1.925, 0);
+    pelaminBack.castShadow = true;
+    pelaminBack.receiveShadow = true;
+    pelaminGroup.add(pelaminBack);
+
+    // Recessed center carved gold panel directly behind the bridal sofa
+    const centerCarved = new THREE.Mesh(
+      new THREE.BoxGeometry(2.65, 3.65, 0.36),
+      new THREE.MeshStandardMaterial({
+        map: goldCarvedTex,
+        color: 0xffdf99,
+        emissive: 0xa86c16,
+        emissiveIntensity: 0.32,
+        roughness: 0.38,
+        metalness: 0.55
+      })
+    );
+    centerCarved.position.set(0, 1.825, 0.24);
+    pelaminGroup.add(centerCarved);
+
+    // True 3D Fluted/Ribbed Flanking Columns (real vertical slats with shadow depth!)
+    const whiteSilkMat = new THREE.MeshStandardMaterial({ color: 0xf7f3ea, roughness: 0.72 });
+    const bronzeSlatMat = new THREE.MeshStandardMaterial({ color: 0x6f5542, roughness: 0.58, metalness: 0.2 });
+    for (const side of [-1, 1]) {
+      const colGroup = new THREE.Group();
+      colGroup.position.set(side * 3.1, 0, 0.48);
+
+      const core = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.88, 0.48), whiteSilkMat);
+      core.position.y = 1.94;
+      core.castShadow = true;
+      colGroup.add(core);
+
+      // 9 real 3D vertical flutes across the front of each column
+      for (let s = -4; s <= 4; s++) {
+        const flute = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 3.84, 8), bronzeSlatMat);
+        flute.position.set(s * 0.16, 1.94, 0.25);
+        colGroup.add(flute);
+      }
+      // Top & bottom column cornice moldings
+      const capTop = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.12, 0.62), brassMat);
+      capTop.position.y = 3.92;
+      colGroup.add(capTop);
+      const capBot = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.14, 0.62), brassMat);
+      capBot.position.y = 0.07;
+      colGroup.add(capBot);
+
+      pelaminGroup.add(colGroup);
+    }
+
+    // Graceful Curved Draped White Silk Canopy Swags (TubeGeometry along spline curves!)
+    for (const side of [-1, 1]) {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 5.55, 0.58),
+        new THREE.Vector3(side * 0.65, 4.75, 0.68),
+        new THREE.Vector3(side * 1.55, 4.18, 0.64),
+        new THREE.Vector3(side * 2.45, 3.94, 0.58)
+      ]);
+      const drapeMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.24, 12, false), whiteSilkMat);
+      drapeMesh.scale.set(1, 1, 0.45);
+      drapeMesh.castShadow = true;
+      pelaminGroup.add(drapeMesh);
+
+      // Gold ribbon piping along lower edge of canopy drape
+      const goldTrimCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 5.38, 0.66),
+        new THREE.Vector3(side * 0.68, 4.58, 0.74),
+        new THREE.Vector3(side * 1.58, 4.02, 0.70),
+        new THREE.Vector3(side * 2.45, 3.82, 0.64)
+      ]);
+      const goldRibbon = new THREE.Mesh(new THREE.TubeGeometry(goldTrimCurve, 20, 0.032, 8, false), brassMat);
+      pelaminGroup.add(goldRibbon);
+    }
+
+    // Center white backdrop veil behind peak + ornate gold crown crest
+    const peakVeil = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), whiteSilkMat);
+    peakVeil.position.set(0, 4.65, 0.42);
+    pelaminGroup.add(peakVeil);
+
+    const peakCrown = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.62, 6), antiqueGoldMat);
+    peakCrown.scale.set(1.15, 1, 0.28);
+    peakCrown.position.set(0, 5.72, 0.65);
+    pelaminGroup.add(peakCrown);
+
+    // Sculpted Bridal Sofa (Kerusi Pelamin) with cushions, gold frame & throw pillows
+    const sofaGroup = new THREE.Group();
+    sofaGroup.position.set(0, 0, 1.75);
+    const velvetMat = new THREE.MeshStandardMaterial({ color: 0xf9f6ef, roughness: 0.72 });
+    const pillowMat = new THREE.MeshStandardMaterial({ color: 0xe6c88a, roughness: 0.6, metalness: 0.15 });
+
+    // Carved gold base & 4 cabriole-style legs
+    const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.14, 0.96), brassMat);
+    sofaBase.position.y = 0.24;
+    sofaBase.castShadow = true;
+    sofaGroup.add(sofaBase);
+
+    for (const lx of [-1.12, 1.12]) {
+      for (const lz of [-0.36, 0.36]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.032, 0.24, 10), brassMat);
+        leg.position.set(lx, 0.12, lz);
+        sofaGroup.add(leg);
+      }
+    }
+
+    // Plush seat cushion
+    const cushion = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.24, 0.88), velvetMat);
+    cushion.position.set(0, 0.42, 0.02);
+    cushion.castShadow = true;
+    sofaGroup.add(cushion);
+
+    // Tufted curved backrest
+    const backrest = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.78, 0.22), velvetMat);
+    backrest.position.set(0, 0.88, -0.35);
+    backrest.castShadow = true;
+    sofaGroup.add(backrest);
+
+    const backGoldFrame = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.86, 0.14), brassMat);
+    backGoldFrame.position.set(0, 0.9, -0.4);
+    sofaGroup.add(backGoldFrame);
+
+    // Rolled armrests with gold medallions + decorative pillows
+    for (const side of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.92, 16), velvetMat);
+      arm.rotation.x = Math.PI / 2;
+      arm.position.set(side * 1.24, 0.72, 0);
+      arm.castShadow = true;
+      sofaGroup.add(arm);
+
+      const armRing = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.026, 10, 20), brassMat);
+      armRing.position.set(side * 1.24, 0.72, 0.46);
+      sofaGroup.add(armRing);
+
+      const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.14), pillowMat);
+      pillow.position.set(side * 0.86, 0.68, -0.14);
+      pillow.rotation.set(-0.22, -side * 0.35, side * 0.12);
+      sofaGroup.add(pillow);
+    }
+    pelaminGroup.add(sofaGroup);
+
+    // 9d. Traditional 3-Tiered Gold Umbrellas (Payung Bertingkat — Curved LatheGeometry!)
+    function createTieredUmbrella() {
+      const g = new THREE.Group();
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x231a14, roughness: 0.45, metalness: 0.4 });
+      const canopyGoldMat = new THREE.MeshStandardMaterial({
+        color: 0xc29732,
+        roughness: 0.32,
+        metalness: 0.74,
+        side: THREE.DoubleSide
+      });
+      const fringeMat = new THREE.MeshStandardMaterial({
+        color: 0x7a5c1c,
+        roughness: 0.55,
+        metalness: 0.55
+      });
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.044, 3.7, 12), poleMat);
+      pole.position.y = 1.85;
+      pole.castShadow = true;
+      g.add(pole);
+
+      const tiers = [
+        { y: 2.28, r: 0.72, h: 0.28 },
+        { y: 2.92, r: 0.56, h: 0.25 },
+        { y: 3.48, r: 0.41, h: 0.22 }
+      ];
+
+      for (const t of tiers) {
+        // Curved umbrella dome profile
+        const pts = [
+          new THREE.Vector2(0.035, t.h),
+          new THREE.Vector2(t.r * 0.35, t.h * 0.72),
+          new THREE.Vector2(t.r * 0.75, t.h * 0.32),
+          new THREE.Vector2(t.r, 0),
+          new THREE.Vector2(t.r * 1.03, -0.05)
+        ];
+        const dome = new THREE.Mesh(new THREE.LatheGeometry(pts, 18), canopyGoldMat);
+        dome.position.y = t.y;
+        dome.castShadow = true;
+        g.add(dome);
+
+        // Hanging gold fringe beads around the canopy rim
+        const beadCount = 14;
+        for (let b = 0; b < beadCount; b++) {
+          const ang = (b / beadCount) * Math.PI * 2;
+          const bead = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.09, 6), fringeMat);
+          bead.rotation.x = Math.PI;
+          bead.position.set(Math.cos(ang) * t.r, t.y - 0.09, Math.sin(ang) * t.r);
+          g.add(bead);
+        }
+      }
+
+      // Ornate pointed gold spire finial
+      const spirePts = [
+        new THREE.Vector2(0.06, 0),
+        new THREE.Vector2(0.08, 0.08),
+        new THREE.Vector2(0.035, 0.16),
+        new THREE.Vector2(0.048, 0.22),
+        new THREE.Vector2(0.0, 0.44)
+      ];
+      const finial = new THREE.Mesh(new THREE.LatheGeometry(spirePts, 12), brassMat);
+      finial.position.y = 3.7;
+      g.add(finial);
+      return g;
+    }
+
+    const umbrellaZPositions = [15.0, 18.8, 22.6, 26.4, 30.2];
+    for (const z of umbrellaZPositions) {
+      for (const side of [-1, 1]) {
+        const u = createTieredUmbrella();
+        u.position.set(side * 2.68, 0, z);
+        weddingDecorGroup.add(u);
+      }
+    }
+
+    // 9e. Lush Organic Botanical Floral Arrangements (Alpha-Cutout Leaf Sprigs + Multi-Petal Blooms!)
+    function createLeafSprigTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 256, 256);
+      // Draw radial fern/eucalyptus leaves
+      const leaves = 9;
+      for (let i = 0; i < leaves; i++) {
+        ctx.save();
+        ctx.translate(128, 138);
+        ctx.rotate((i / leaves) * Math.PI * 2 + (i % 2) * 0.2);
+        const len = 72 + (i % 3) * 18;
+        const w = 22 + (i % 2) * 8;
+        const grad = ctx.createLinearGradient(0, 0, 0, -len);
+        grad.addColorStop(0, '#18361e');
+        grad.addColorStop(0.55, '#2b5932');
+        grad.addColorStop(1, '#437a45');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(w, -len * 0.45, 0, -len);
+        ctx.quadraticCurveTo(-w, -len * 0.45, 0, 0);
+        ctx.fill();
+        // Leaf center vein
+        ctx.strokeStyle = 'rgba(180, 220, 165, 0.25)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(0, -len * 0.88); ctx.stroke();
+        ctx.restore();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createFlowerBloomTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 256, 256);
+      // Outer soft petals (hydrangea / rose cluster)
+      for (let ring = 0; ring < 2; ring++) {
+        const count = ring === 0 ? 7 : 5;
+        const dist = ring === 0 ? 48 : 22;
+        const rad = ring === 0 ? 44 : 30;
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2 + ring * 0.5;
+          const px = 128 + Math.cos(ang) * dist;
+          const py = 128 + Math.sin(ang) * dist;
+          const grad = ctx.createRadialGradient(px, py, 4, px, py, rad);
+          grad.addColorStop(0, ring === 0 ? '#ffffff' : '#f4f4f4');
+          grad.addColorStop(0.7, '#d8d8d8');
+          grad.addColorStop(1, '#b8b8b8');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(px, py, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Warm stamen center
+      ctx.fillStyle = '#ffe29a';
+      ctx.beginPath();
+      ctx.arc(128, 128, 12, 0, Math.PI * 2);
+      ctx.fill();
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // Crossed-card geometry (2 perpendicular planes) for full 3D volume from every angle
+    function createCrossCardGeometry(size) {
+      const p1 = new THREE.PlaneGeometry(size, size);
+      const p2 = new THREE.PlaneGeometry(size, size);
+      p2.rotateY(Math.PI / 2);
+      const p3 = new THREE.PlaneGeometry(size, size);
+      p3.rotateX(Math.PI / 2.4);
+
+      const geos = [p1, p2, p3];
+      const posArr = [], normArr = [], uvArr = [], idxArr = [];
+      let vOffset = 0;
+      for (const g of geos) {
+        const pos = g.attributes.position.array;
+        const norm = g.attributes.normal.array;
+        const uv = g.attributes.uv.array;
+        const idx = g.index.array;
+        for (let i = 0; i < pos.length; i++) posArr.push(pos[i]);
+        for (let i = 0; i < norm.length; i++) normArr.push(norm[i]);
+        for (let i = 0; i < uv.length; i++) uvArr.push(uv[i]);
+        for (let i = 0; i < idx.length; i++) idxArr.push(idx[i] + vOffset);
+        vOffset += pos.length / 3;
+      }
+      const merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      merged.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+      merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+      merged.setIndex(idxArr);
+      return merged;
+    }
+
+    const flowerBeds = [];
+    // Center pelamin top floral cascade
+    flowerBeds.push({ x: 0, y: HALL.stageHeight + 3.62, z: 3.18, rx: 1.35, ry: 0.85, rz: 0.65, n: 32 });
+    // Stage floral beds left & right of bridal sofa
+    for (let x = -7.6; x <= 7.6; x += 1.2) {
+      if (Math.abs(x) < 1.85) continue;
+      flowerBeds.push({ x, y: HALL.stageHeight + 0.52, z: 5.4 + Math.sin(x) * 0.35, rx: 0.95, ry: 0.7, rz: 0.85, n: 16 });
+    }
+    // Stage front edge florals
+    for (let x = -7.0; x <= 7.0; x += 1.15) {
+      if (Math.abs(x) < 2.45) continue;
+      flowerBeds.push({ x, y: HALL.stageHeight + 0.42, z: 9.42, rx: 0.9, ry: 0.6, rz: 0.7, n: 14 });
+    }
+    // Flanking center stairs
+    for (let i = 0; i < 4; i++) {
+      const z = HALL.stageLength + 0.42 + i * 0.52;
+      const y = HALL.stageHeight * (1 - i / 4) + 0.3;
+      flowerBeds.push({ x: -2.44, y, z, rx: 0.55, ry: 0.48, rz: 0.55, n: 12 });
+      flowerBeds.push({ x: 2.44, y, z, rx: 0.55, ry: 0.48, rz: 0.55, n: 12 });
+    }
+    // Lining both sides of the central cream aisle
+    for (let z = 13.2; z <= 35.5; z += 1.45) {
+      flowerBeds.push({ x: -2.6, y: 0.52, z, rx: 0.85, ry: 0.72, rz: 0.9, n: 16 });
+      flowerBeds.push({ x: 2.6, y: 0.52, z, rx: 0.85, ry: 0.72, rz: 0.9, n: 16 });
+    }
+
+    let totalLeaves = 0;
+    let totalBlooms = 0;
+    for (const fb of flowerBeds) {
+      totalLeaves += fb.n;
+      totalBlooms += Math.ceil(fb.n * 1.1);
+    }
+
+    const leafGeo = createCrossCardGeometry(0.68);
+    const leafMat = new THREE.MeshStandardMaterial({
+      map: createLeafSprigTexture(),
+      alphaTest: 0.38,
+      roughness: 0.85,
+      side: THREE.DoubleSide
+    });
+    const leafInst = new THREE.InstancedMesh(leafGeo, leafMat, totalLeaves);
+
+    const bloomGeo = createCrossCardGeometry(0.32);
+    const bloomMat = new THREE.MeshStandardMaterial({
+      map: createFlowerBloomTexture(),
+      alphaTest: 0.38,
+      roughness: 0.62,
+      side: THREE.DoubleSide
+    });
+    const bloomInst = new THREE.InstancedMesh(bloomGeo, bloomMat, totalBlooms);
+
+    const leafPalette = [
+      new THREE.Color(0x88aa88),
+      new THREE.Color(0x9ec098),
+      new THREE.Color(0x749674),
+      new THREE.Color(0xb0cca6)
+    ];
+    const bloomPalette = [
+      new THREE.Color(0xe04885), // vibrant magenta
+      new THREE.Color(0xf7bfd4), // soft blush pink
+      new THREE.Color(0xfffcf5), // ivory white
+      new THREE.Color(0xc42d52), // deep rose
+      new THREE.Color(0xeb84ae)  // pastel pink
+    ];
+
+    let seed = 108;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    let lfIdx = 0, blIdx = 0;
+    for (const fb of flowerBeds) {
+      for (let i = 0; i < fb.n; i++) {
+        const ox = (rand() - 0.5) * fb.rx * 1.45;
+        const oy = (rand() - 0.42) * fb.ry * 1.1;
+        const oz = (rand() - 0.5) * fb.rz * 1.45;
+        const sc = 0.72 + rand() * 0.75;
+        dummy.position.set(fb.x + ox, Math.max(0.24, fb.y + oy), fb.z + oz);
+        dummy.rotation.set((rand() - 0.5) * 0.7, rand() * Math.PI * 2, (rand() - 0.5) * 0.7);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        leafInst.setMatrixAt(lfIdx, dummy.matrix);
+        leafInst.setColorAt(lfIdx, leafPalette[Math.floor(rand() * leafPalette.length)]);
+        lfIdx++;
+      }
+      const bCount = Math.ceil(fb.n * 1.1);
+      for (let i = 0; i < bCount; i++) {
+        const ox = (rand() - 0.5) * fb.rx * 1.32;
+        const oy = (rand() - 0.08) * fb.ry * 1.05;
+        const oz = (rand() - 0.5) * fb.rz * 1.32;
+        const sc = 0.72 + rand() * 0.75;
+        dummy.position.set(fb.x + ox, Math.max(0.35, fb.y + oy + 0.14), fb.z + oz);
+        dummy.rotation.set((rand() - 0.5) * 0.8, rand() * Math.PI * 2, (rand() - 0.5) * 0.8);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        bloomInst.setMatrixAt(blIdx, dummy.matrix);
+        bloomInst.setColorAt(blIdx, bloomPalette[Math.floor(rand() * bloomPalette.length)]);
+        blIdx++;
+      }
+    }
+    leafInst.instanceColor.needsUpdate = true;
+    bloomInst.instanceColor.needsUpdate = true;
+    weddingDecorGroup.add(leafInst, bloomInst);
+
+    // =========================================================================
+    // 10. OPTIONAL GUEST BANQUET TABLES (26 Round Tables × 8 Chairs = 208 Seats)
+    // =========================================================================
+    const clothMat = new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.85 });
+    const tableCenterMat = new THREE.MeshStandardMaterial({ color: 0xc29336, roughness: 0.4, metalness: 0.5 });
+    const chairCoverMat = new THREE.MeshStandardMaterial({ color: 0xede9e0, roughness: 0.8 });
+
+    const tablePositions = [];
+    for (let z = 18; z <= 90; z += 6) {
+      tablePositions.push({ x: -6.3, z });
+      tablePositions.push({ x: 6.3, z });
+    }
+
+    const tableInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.05, 1.16, 0.76, 20), clothMat, tablePositions.length);
+    const centerpieceInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.12, 0.34, 12), tableCenterMat, tablePositions.length);
+    const chairInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.88, 0.42), chairCoverMat, tablePositions.length * 8);
+
+    let cIdx = 0;
+    tablePositions.forEach((pos, i) => {
+      dummy.position.set(pos.x, 0.38, pos.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      tableInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(pos.x, 0.92, pos.z);
+      dummy.updateMatrix();
+      centerpieceInst.setMatrixAt(i, dummy.matrix);
+
+      for (let c = 0; c < 8; c++) {
+        const ang = (c / 8) * Math.PI * 2;
+        dummy.position.set(pos.x + Math.cos(ang) * 1.44, 0.44, pos.z + Math.sin(ang) * 1.44);
+        dummy.rotation.set(0, -ang, 0);
+        dummy.updateMatrix();
+        chairInst.setMatrixAt(cIdx++, dummy.matrix);
+      }
+    });
+    tablesGroup.add(tableInst, centerpieceInst, chairInst);
+
+    // =========================================================================
+    // 11. 3D DIMENSION GUIDES & FLOATING LABELS
+    // =========================================================================
+    const dimLineMat = new THREE.LineBasicMaterial({ color: 0xfacc15 });
+    function addDimLine(p1, p2) {
+      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...p1), new THREE.Vector3(...p2)]);
+      dimensionsGroup.add(new THREE.Line(geo, dimLineMat));
+    }
+    addDimLine([11.2, 0.25, 0], [11.2, 0.25, 100]);
+    addDimLine([-10, 0.25, 101.2], [10, 0.25, 101.2]);
+    addDimLine([-11.2, 0.25, 0], [-11.2, 0.25, 10]);
+    addDimLine([-10, HALL.stageHeight + 0.18, 10.15], [10, HALL.stageHeight + 0.18, 10.15]);
+    addDimLine([-10.8, 0, 10], [-10.8, 8, 10]);
+
+    const labelsLayer = document.getElementById('labels-layer');
+    const dimensionLabels = [
+      { text: 'Hall Length: 100m', pos: new THREE.Vector3(11.6, 0.9, 50) },
+      { text: 'Hall Width: 20m', pos: new THREE.Vector3(0, 0.9, 101.6) },
+      { text: 'Stage: 10m × 20m (H: 1.2m)', pos: new THREE.Vector3(0, 2.2, 10.2) },
+      { text: 'Left Side Stairs', pos: new THREE.Vector3(-8.7, 1.9, 11.0) },
+      { text: 'Right Side Stairs', pos: new THREE.Vector3(8.7, 1.9, 11.0) },
+      { text: 'Ceiling: 8m', pos: new THREE.Vector3(-11.0, 4.2, 10) }
+    ];
+    dimensionLabels.forEach(item => {
+      const el = document.createElement('div');
+      el.className = 'dim-label';
+      el.textContent = item.text;
+      labelsLayer.appendChild(el);
+      item.el = el;
+    });
+
+    function updateDimensionLabels() {
+      const show = dimensionsGroup.visible;
+      for (const item of dimensionLabels) {
+        if (!show) { item.el.style.display = 'none'; continue; }
+        const p = item.pos.clone().project(camera);
+        if (p.z > 1) { item.el.style.display = 'none'; continue; }
+        item.el.style.display = 'block';
+        item.el.style.left = `${(p.x * 0.5 + 0.5) * window.innerWidth}px`;
+        item.el.style.top = `${(-p.y * 0.5 + 0.5) * window.innerHeight}px`;
+      }
+    }
+
+    // =========================================================================
+    // 12. INTUITIVE CAMERA PRESETS + CINEMATIC AUTO-TOUR
+    // =========================================================================
+    const cameraPresets = {
+      aisle:      { pos: [0, 2.35, 29.5],  target: [0, 2.2, 6.0],    cutaway: false },
+      stage:      { pos: [0, 2.8, 16.5],   target: [0, 2.4, 3.8],    cutaway: false },
+      sideStairs: { pos: [-5.2, 2.7, 17.5], target: [-8.7, 1.0, 10.8], cutaway: false },
+      overview:   { pos: [38, 36, 74],     target: [0, 1.2, 46],     cutaway: true  },
+      topDown:    { pos: [0, 96, 52],      target: [0, 0, 50],       cutaway: true  },
+      entrance:   { pos: [0, 3.2, 95],     target: [0, 2.4, 10],     cutaway: false }
+    };
+
+    let animState = null;
+    let isTouring = false;
+    let tourTime = 0;
+
+    function stopTour() {
+      if (!isTouring) return;
+      isTouring = false;
+      document.getElementById('tourBtn').classList.remove('active');
+      document.getElementById('tourBtn').innerHTML = '<span>▶ Tour</span>';
+    }
+
+    function flyToView(viewName) {
+      stopTour();
+      const preset = cameraPresets[viewName];
+      if (!preset) return;
+      animState = {
+        startPos: camera.position.clone(),
+        endPos: new THREE.Vector3(...preset.pos),
+        startTarget: controls.target.clone(),
+        endTarget: new THREE.Vector3(...preset.target),
+        progress: 0
+      };
+      const cutCb = document.getElementById('toggleCutaway');
+      cutCb.checked = preset.cutaway;
+      ceilingGroup.visible = !preset.cutaway;
+
+      document.querySelectorAll('[data-view]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.view === viewName);
+      });
+    }
+
+    // =========================================================================
+    // 13. LIGHTING MOODS
+    // =========================================================================
+    function setLightingMood(mood) {
+      if (mood === 'ceremony') {
+        ambientLight.intensity = 0.55;
+        keyLight.intensity = 0.85;
+        pelaminSpot.intensity = 95;
+        stageWarm1.intensity = 38;
+        stageWarm2.intensity = 24;
+        stageWarm3.intensity = 24;
+        ledMat.emissiveIntensity = 1.9;
+        hallFillLights.forEach(l => (l.intensity = 26));
+        renderer.toneMappingExposure = 1.05;
+      } else if (mood === 'bright') {
+        ambientLight.intensity = 1.15;
+        keyLight.intensity = 1.15;
+        pelaminSpot.intensity = 45;
+        stageWarm1.intensity = 18;
+        stageWarm2.intensity = 14;
+        stageWarm3.intensity = 14;
+        ledMat.emissiveIntensity = 2.6;
+        hallFillLights.forEach(l => (l.intensity = 42));
+        renderer.toneMappingExposure = 1.16;
+      } else if (mood === 'gala') {
+        ambientLight.intensity = 0.22;
+        keyLight.intensity = 0.28;
+        pelaminSpot.intensity = 135;
+        stageWarm1.intensity = 58;
+        stageWarm2.intensity = 34;
+        stageWarm3.intensity = 34;
+        ledMat.emissiveIntensity = 0.55;
+        hallFillLights.forEach(l => (l.intensity = 9));
+        renderer.toneMappingExposure = 1.0;
+      }
+      document.querySelectorAll('[data-mood]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mood === mood);
+      });
+    }
+
+    // =========================================================================
+    // 14. UI LISTENERS & KEYBOARD WALKTHROUGH
+    // =========================================================================
+    const panel = document.getElementById('controlsPanel');
+    document.getElementById('panelToggle').addEventListener('click', () => {
+      panel.classList.toggle('collapsed');
+    });
+
+    const tourBtn = document.getElementById('tourBtn');
+    tourBtn.addEventListener('click', () => {
+      isTouring = !isTouring;
+      animState = null;
+      tourBtn.classList.toggle('active', isTouring);
+      tourBtn.innerHTML = isTouring ? '<span>⏸ Stop</span>' : '<span>▶ Tour</span>';
+      if (isTouring) {
+        document.getElementById('toggleCutaway').checked = false;
+        ceilingGroup.visible = true;
+      }
+    });
+
+    // Stop auto-tour if user grabs the camera
+    controls.addEventListener('start', () => {
+      stopTour();
+      animState = null;
+      const tip = document.getElementById('navTip');
+      if (tip) tip.style.opacity = '0';
+    });
+
+    document.querySelectorAll('[data-view]').forEach(btn => {
+      btn.addEventListener('click', () => flyToView(btn.dataset.view));
+    });
+    document.querySelectorAll('[data-mood]').forEach(btn => {
+      btn.addEventListener('click', () => setLightingMood(btn.dataset.mood));
+    });
+
+    document.getElementById('toggleDecor').addEventListener('change', e => {
+      weddingDecorGroup.visible = e.target.checked;
+    });
+    document.getElementById('toggleSideStairs').addEventListener('change', e => {
+      sideStairsGroup.visible = e.target.checked;
+    });
+    document.getElementById('toggleCenterStairs').addEventListener('change', e => {
+      centerStairsGroup.visible = e.target.checked;
+    });
+    document.getElementById('toggleTables').addEventListener('change', e => {
+      tablesGroup.visible = e.target.checked;
+    });
+    document.getElementById('toggleCutaway').addEventListener('change', e => {
+      ceilingGroup.visible = !e.target.checked;
+    });
+    document.getElementById('toggleDimensions').addEventListener('change', e => {
+      dimensionsGroup.visible = e.target.checked;
+    });
+
+    const keys = {};
+    window.addEventListener('keydown', e => { keys[e.code] = true; });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+    function handleKeyboardWalk(dt) {
+      const speed = (keys['ShiftLeft'] || keys['ShiftRight'] ? 22 : 10) * dt;
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      if (forward.lengthSq() > 0) forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+
+      const move = new THREE.Vector3();
+      if (keys['KeyW'] || keys['ArrowUp']) move.addScaledVector(forward, speed);
+      if (keys['KeyS'] || keys['ArrowDown']) move.addScaledVector(forward, -speed);
+      if (keys['KeyD'] || keys['ArrowRight']) move.addScaledVector(right, speed);
+      if (keys['KeyA'] || keys['ArrowLeft']) move.addScaledVector(right, -speed);
+
+      if (move.lengthSq() > 0) {
+        stopTour();
+        animState = null;
+        camera.position.add(move);
+        controls.target.add(move);
+      }
+    }
+
+    // =========================================================================
+    // 15. ANIMATION LOOP
+    // =========================================================================
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.1);
+
+      if (isTouring) {
+        tourTime += dt * 0.22;
+        const z = 25 + Math.sin(tourTime) * 12;
+        const x = Math.sin(tourTime * 0.7) * 5.8;
+        const y = 2.6 + Math.cos(tourTime * 0.9) * 0.65;
+        camera.position.lerp(new THREE.Vector3(x, y, z), 0.04);
+        controls.target.lerp(new THREE.Vector3(0, 2.2, 5.5), 0.05);
+      } else if (animState) {
+        animState.progress = Math.min(1, animState.progress + dt * 1.45);
+        const t = 1 - Math.pow(1 - animState.progress, 3);
+        camera.position.lerpVectors(animState.startPos, animState.endPos, t);
+        controls.target.lerpVectors(animState.startTarget, animState.endTarget, t);
+        if (animState.progress >= 1) animState = null;
+      }
+
+      handleKeyboardWalk(dt);
+      controls.update();
+      updateDimensionLabels();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    requestAnimationFrame(() => {
+      document.getElementById('loader').classList.add('hidden');
+    });
+  </script>
+</body>
+</html>
