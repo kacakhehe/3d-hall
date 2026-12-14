@@ -6,10 +6,24 @@
   <meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#14110e" media="(prefers-color-scheme: dark)" />
   <title>3D Hall — Design your celebration</title>
+  <script>
+    // Fresh-version check: browsers may keep an old copy of this page for ~10 minutes after an update.
+    // If version.json says a newer build is live, reload once with a fresh address (keeps any link settings).
+    (function () {
+      var BUILD = '20261215l';
+      fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.v || j.v === BUILD) return;
+        var u = new URL(location.href);
+        if (u.searchParams.get('fresh') === j.v) return;   // already tried once: never loop
+        u.searchParams.set('fresh', j.v);
+        location.replace(u.toString());
+      }).catch(function () { /* offline or blocked: keep the copy we have */ });
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/app.css?v=20261215a" />
+  <link rel="stylesheet" href="css/app.css?v=20261215l" />
 </head>
 <body>
   <!-- Loading screen -->
@@ -29,10 +43,14 @@
       <span class="brand-mark">✦</span>
       <div class="brand-text">
         <div class="brand-title">3D Hall</div>
-        <div class="brand-sub" id="brandSub">100 × 20 m · stage 10 m</div>
+        <div class="brand-sub" id="brandSub">63 × 18 m · stage 10 m</div>
       </div>
     </div>
     <div class="top-actions">
+      <button class="icon-btn glass" id="planBtn" aria-label="Top-down floor plan for arranging pieces">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18M15 9v12"/></svg>
+        <span class="lbl" id="planLbl">Plan</span>
+      </button>
       <button class="icon-btn glass" id="walkBtn" aria-label="Walk around inside the hall">
         <svg class="ic" viewBox="0 0 24 24"><path d="M8 3c1.7 0 3 1.8 3 4.5S9.7 12 8 12 5 10.2 5 7.5 6.3 3 8 3z"/><path d="M6 14h4v2.5a2 2 0 0 1-4 0z"/><path d="M16 8c1.7 0 3 1.8 3 4.5S17.7 17 16 17s-3-1.8-3-4.5S14.3 8 16 8z"/><path d="M14 19h4v.5a2 2 0 0 1-4 0z"/></svg>
         <span class="lbl" id="walkLbl">Walk</span>
@@ -76,12 +94,16 @@
       <div id="gardenViews" hidden>
         <h3 class="group-title">Your garden event</h3>
         <div class="view-grid">
-          <button class="view-card" data-view="family"><span class="view-ic">❦</span><b>Family table</b><small>Feast for 50</small></button>
-          <button class="view-card" data-view="couple"><span class="view-ic">♡</span><b>Bride &amp; groom</b><small>Makan beradab</small></button>
-          <button class="view-card" data-view="mingle"><span class="view-ic">✧</span><b>Mingle bar</b><small>Standing tables</small></button>
-          <button class="view-card" data-view="photo"><span class="view-ic">✿</span><b>Photo corner</b><small>Hedge wall &amp; swing</small></button>
-          <button class="view-card" data-view="lounge"><span class="view-ic">☕</span><b>Lounge</b><small>Sit and chat</small></button>
-          <button class="view-card" data-view="gateway"><span class="view-ic">⌒</span><b>Arch gateway</b><small>Walk-in moment</small></button>
+          <button class="view-card" data-view="coupleView"><span class="view-ic">♡</span><b>Couple's view</b><small>From the head table</small></button>
+          <button class="view-card" data-view="family"><span class="view-ic">❦</span><b>Family feast</b><small>60 seats</small></button>
+          <button class="view-card" data-view="friends"><span class="view-ic">❀</span><b>Friends' feast</b><small>60 seats</small></button>
+          <button class="view-card" data-view="ootd"><span class="view-ic">✦</span><b>OOTD spot</b><small>Front right</small></button>
+          <button class="view-card" data-view="mingle"><span class="view-ic">♪</span><b>Standing tables</b><small>Mingle & bar</small></button>
+          <button class="view-card" data-view="cake"><span class="view-ic">◈</span><b>Cake table</b><small>End of the mingle</small></button>
+          <button class="view-card" data-view="tunnel"><span class="view-ic">⌒</span><b>Flower tunnel</b><small>The walk-in</small></button>
+          <button class="view-card" data-view="photo"><span class="view-ic">✿</span><b>Photo wall</b><small>Swing, lounge, OOTD</small></button>
+          <button class="view-card" data-view="booth"><span class="view-ic">▣</span><b>Photobooth</b><small>& wishing tree</small></button>
+          <button class="view-card" data-view="checkin"><span class="view-ic">✎</span><b>Check-in</b><small>By the doors</small></button>
         </div>
       </div>
       <p class="hint-line">Tip: drag to look around, pinch or scroll to zoom.</p>
@@ -196,12 +218,15 @@
     <div class="crosshair"></div>
     <div class="joystick glass" id="joystickZone"><div class="joy-knob" id="joystickKnob"></div></div>
     <div class="walk-right">
+      <button class="pill-btn glass" id="nextSpotBtn">Next spot</button>
       <button class="pill-btn glass" id="sprintBtn">Walk faster</button>
       <button class="pill-btn glass" id="stageStepBtn">Go to stage</button>
       <button class="pill-btn glass desktop-only" id="lockMouseBtn">Mouse look</button>
     </div>
     <div class="walk-hint glass" id="walkHint">Use the circle (or W A S D) to walk · drag to look around</div>
   </div>
+
+  <div class="tour-caption glass" id="tourCaption" aria-live="polite"></div>
 
   <div class="toast glass" id="toast"><span id="toastText"></span><button id="toastAction"></button></div>
 
@@ -230,6 +255,6 @@
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=20261215a"></script>
+  <script type="module" src="js/app.js?v=20261215l"></script>
 </body>
 </html>
