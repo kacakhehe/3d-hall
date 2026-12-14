@@ -19,8 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, thumbUrl,
   loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261214n';
-import { EVENTS } from './events.js?v=20261214n';
+} from './catalog.js?v=20261215a';
+import { EVENTS } from './events.js?v=20261215a';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1793,7 +1793,7 @@ function renderEvents() {
     box.appendChild(card);
   }
 }
-async function applyEvent(ev) {
+async function applyEvent(ev, view = 'overview') {
   buzz();
   if (placed.length) {
     const ok = await confirmBox(`Set up the ${ev.name}?`, `This swaps the ${placed.length} pieces in your hall for the full ${ev.name} layout. You can undo right after.`, 'Yes, set it up');
@@ -1821,7 +1821,7 @@ async function applyEvent(ev) {
   }
   scheduleSave();
   closeSheet();
-  flyTo('overview');
+  flyTo(view);
   toast(`${ev.name} is ready: ${items.length} pieces placed`, 'Undo', undo);
 }
 
@@ -1914,4 +1914,11 @@ setTimeout(() => {
   bar.style.width = '100%';
   setTimeout(() => $('loader').classList.add('hidden'), 350);
   if (saved.shared) toast('Opened a shared design');
+  // Direct link to a ready-made event, e.g. ?event=garden  → set it up straight away
+  const wanted = params.get('event');
+  if (wanted) {
+    const ev = EVENTS.find(e => e.id === wanted || e.link === wanted);
+    window.history.replaceState(null, '', location.pathname);   // a reload keeps the user's own changes
+    if (ev) setTimeout(() => applyEvent(ev, 'aisle'), 500);
+  }
 }, 60);
