@@ -1,33 +1,32 @@
-# 3D Hall (100m × 20m)
+# 3D Hall
 
-An interactive Three.js 3D web app modeling a **100m × 20m × 8m** event/wedding hall with a **10m × 20m** full-width stage, left & right side stairs, center ceremonial stairs, and toggleable wedding decor inspired by your reference photo.
+An interactive Three.js web app for planning an event or wedding hall: a **100 m × 20 m × 8 m** hall with a full-width stage, side and centre stairs, and wedding decor. You can resize the hall and decorate it with real-life 3D furniture, flowers and lights.
 
-## Features
-- **Exact Proportions:** 100m length × 20m width × 8m ceiling height, with a 10m × 20m × 1.2m elevated stage.
-- **Toggleable Elements:**
-  - Wedding Decor & Pelamin (pleated back curtain, gold crests, pelamin backdrop, draped canopy, bridal sofa, cream aisle runner, lush floral arrangements, and 3-tiered gold umbrellas)
-  - Side Stairs (left & right with brass handrails)
-  - Center Aisle Stairs
-  - Guest Banquet Tables (optional layout planning view)
-  - Ceiling Cutaway (roof off for bird's-eye inspection)
-  - 3D Dimension Guides & Labels
-- **Camera Presets & Controls:** Aisle View, Stage & Pelamin, Side Stairs, Full 100m Hall, Top-Down Plan, From Entrance, plus full Orbit/Zoom/Pan and `WASD` / Arrow key walkthrough.
-- **Lighting Moods:** Ceremony, Bright, and Evening Gala.
+## What you can do
+- **Views:** Aisle, Stage, Side stairs, Whole hall, Floor plan and Entrance, plus a slow **Tour** and **Walk** mode (joystick, W A S D, or a game controller).
+- **Decorate:** about 70 pieces in six groups (seating, tables, flowers and plants, lighting, décor, stage and music).
+  - Pieces marked **REAL** are free CC0 scanned or modelled objects from [Poly Haven](https://polyhaven.com), shown at their true real-world size. They load the first time you use them.
+  - The others (Chiavari chairs, banquet tables, flower arch, flower wall, cake table, royal umbrella, piano and more) are built in code and can be **recoloured**.
+  - Tap a piece to add it, drag it to move it, then turn, resize, recolour, copy or remove it from the bar at the bottom. Small pieces sit on top of tables when you drop them there.
+  - **Seat my guests** fills the hall with banquet tables. **Undo** and **Clear all** are there too.
+  - A small collection meter and ranks (Planner → Master designer) count how many different pieces you have tried.
+- **Hall:** size steppers, show/hide stage decor, stairs, roof and measurements, plus carpet and curtain colours.
+- **Lighting:** Ceremony, Daylight, Evening gala and Romantic moods, and a **Best look / Smooth** quality switch (Smooth is the default on phones).
+- **Saving and sharing:** your design saves on this device automatically. **Share** copies a link that contains the whole design.
 
-## Preview Locally
-Run a quick local server from this folder:
+## Files
+- `index.html`: page layout
+- `css/app.css`: interface styles (glass panels, light and dark mode)
+- `js/app.js`: the hall, camera, walk mode, decorating, saving and interface
+- `js/catalog.js`: the decor catalogue, including the pieces built in code and the Poly Haven loader
+
+When you change a file, bump the `?v=` version stamp in `index.html` and `js/app.js` so browsers fetch the new copy.
+
+## Preview locally
 ```bash
 python3 -m http.server 8080
 ```
-Then open `http://localhost:8080` in your browser.
+Then open `http://localhost:8080`.
 
-## Share with Everyone (Free Hosting Options)
-Because this is a single self-contained `index.html` file with zero build steps, you can publish it in under 1 minute:
-
-1. **Cloudflare Pages (Recommended):**
-   - Go to [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → **Pages** → **Upload assets**.
-   - Drag and drop this folder (or `index.html`), and you immediately get a public `https://your-hall.pages.dev` link anyone can open on phone or desktop.
-2. **Netlify Drop:**
-   - Drag and drop this folder onto [app.netlify.com/drop](https://app.netlify.com/drop) for an instant public URL.
-3. **GitHub Pages:**
-   - Push `index.html` to a GitHub repository and enable **Settings → Pages → Deploy from branch**.
+## Publish
+The site is plain static files with no build step. You can host the folder on Cloudflare Pages, Netlify Drop or GitHub Pages.
