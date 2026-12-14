@@ -19,8 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, thumbUrl,
   loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261215c';
-import { EVENTS } from './events.js?v=20261215c';
+} from './catalog.js?v=20261215l';
+import { EVENTS, gardenPlan } from './events.js?v=20261215l';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,7 +34,7 @@ const buzz = (ms = 10) => { try { if (navigator.userActivation?.isActive) naviga
 const SAVE_KEY = 'hall3d.save.v1';
 const TRIED_KEY = 'hall3d.tried.v1';
 const COACH_KEY = 'hall3d.coach.v1';
-const DEFAULT_HALL = { length: 100, width: 20, height: 8, stageLength: 10, stageHeight: 1.2 };
+const DEFAULT_HALL = { length: 63, width: 18, height: 8, stageLength: 10, stageHeight: 1.2 };
 const LIMITS = {
   length: [25, 150, 1], width: [12, 40, 1], height: [4.5, 14, 0.5], stageLength: [4, 20, 0.5], stageHeight: [0.5, 2.4, 0.1]
 };
@@ -100,8 +100,13 @@ scene.background = new THREE.Color(0x14110e);
 scene.fog = new THREE.FogExp2(0x1a1612, 0.0038);
 
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
-// Lens close to the human eye: ~40° on wide screens (50° would act like a wide-angle lens), 52° on phones
-function fitLens() { camera.fov = camera.aspect >= 1 ? 40 : 52; camera.updateProjectionMatrix(); }
+// Lens close to the human eye: ~40° on wide screens (50° would act like a wide-angle lens), 52° on phones.
+// Walking uses a wider, natural field of view (like your own eyes) so you take in more of the room.
+let wideLens = false;
+function fitLens() {
+  camera.fov = wideLens ? (camera.aspect >= 1 ? 60 : 70) : (camera.aspect >= 1 ? 40 : 52);
+  camera.updateProjectionMatrix();
+}
 fitLens();
 camera.position.set(0, 2.25, 29);
 
@@ -109,6 +114,9 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Shadows are only re-drawn when something changes (moving the view, adding or moving a piece)
+renderer.shadowMap.autoUpdate = false;
+const markShadows = () => { renderer.shadowMap.needsUpdate = true; };
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.9;
 container.appendChild(renderer.domElement);
@@ -331,9 +339,14 @@ for (let i = 0; i < LIGHT_POOL_SIZE; i++) {
 }
 
 // Fit the sun's shadow box around the area the camera is looking at
+let lastShadowFit = '';
 function fitKeyShadow() {
   const t = controls.target;
   const reach = THREE.MathUtils.clamp(camera.position.distanceTo(t) * 0.9, 14, 60);
+  const key = `${Math.round(t.x)},${Math.round(t.z)},${Math.round(reach / 2)}`;
+  if (key === lastShadowFit) return;
+  lastShadowFit = key;
+  markShadows();
   const sc = keyLight.shadow.camera;
   keyLight.target.position.set(t.x, 0, t.z);
   keyLight.position.set(t.x + 10, 22, t.z + 18);
@@ -410,6 +423,7 @@ function createTieredUmbrella() {
 }
 
 function rebuildHall() {
+  if (planMode) setTimeout(buildPlanOverlay, 0);
   hallRoot.clear();
   hallFillGroup.clear();
   hallFillLights = [];
@@ -663,9 +677,11 @@ function rebuildHall() {
   // Keep placed pieces inside the new walls and hanging pieces at the new ceiling
   for (const w of placed) { clampToHall(w.userData.st); settleY(w); applyState(w); }
   updateSelectionVisual();
+  markShadows();
 }
 
 function applyToggles() {
+  markShadows();
   weddingDecorGroup.visible = toggleState.decor;
   realModelsGroup.visible = toggleState.decor;
   sideStairsGroup.visible = toggleState.sideStairs;
@@ -741,6 +757,7 @@ function populateBuiltInModels() {
     }
   }
   realModelsGroup.visible = toggleState.decor;
+  markShadows();
 }
 
 function loadBuiltInAssets() {
@@ -802,10 +819,56 @@ function setLightingMood(mood, silent = false) {
 // =============================================================================
 let walkMode = false;
 let fpYaw = 0, fpPitch = 0, fpSprint = false, joyX = 0, joyY = 0;
+const walkVel = new THREE.Vector3();
+let spotIndex = -1;
+
+// Is this floor spot taken by a piece? (tables, walls, booths… you walk around them, not through)
+const _inv = new THREE.Matrix4();
+function localBoxOf(w) {
+  if (w.userData.localBox || !w.userData.content) return w.userData.localBox;
+  w.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(w.userData.content);
+  w.userData.localBox = box.applyMatrix4(_inv.copy(w.matrixWorld).invert());
+  return w.userData.localBox;
+}
+function blockedAt(x, z) {   // returns the piece in the way, or null
+  const floor = getFloorHeightAt(x, z);
+  for (const w of placed) {
+    const { def, st } = w.userData;
+    if (def.hang || def.walkThrough || def.flat || def.h < 0.25 || Math.abs(st.y - floor) > 0.9) continue;
+    const b = localBoxOf(w);
+    if (!b) continue;
+    const dx = x - st.x, dz = z - st.z, c = Math.cos(st.r), sn = Math.sin(st.r);
+    const lx = (dx * c - dz * sn) / st.s, lz = (dx * sn + dz * c) / st.s, pad = 0.26 / st.s;
+    if (lx > b.min.x - pad && lx < b.max.x + pad && lz > b.min.z - pad && lz < b.max.z + pad) return w;
+  }
+  return null;
+}
+
+// "Next spot": hop to the best places to stand (each area of the event, or the classic views)
+function walkSpots() {
+  const names = (hallStyle === 'garden' && placed.length) ? Object.keys(gardenViews()) : ['aisle', 'stage', 'entrance'];
+  return names.map(n => ({ n, v: preset(n), label: document.querySelector(`[data-view="${n}"] b`)?.textContent || n }));
+}
+function nextSpot() {
+  const spots = walkSpots();
+  spotIndex = (spotIndex + 1) % spots.length;
+  const { v, label } = spots[spotIndex];
+  const [x, , z] = v.pos, [tx, ty, tz] = v.target;
+  camera.position.set(x, getFloorHeightAt(x, z) + 1.68, z);
+  fpYaw = Math.atan2(-(tx - x), -(tz - z));
+  fpPitch = THREE.MathUtils.clamp(Math.atan2(ty - 1.68, Math.hypot(tx - x, tz - z)), -0.5, 0.5);
+  applyFP();
+  walkVel.set(0, 0, 0);
+  toast(label);
+}
 let lookId = null, lastLX = 0, lastLY = 0;
 
 function setWalkMode(on) {
+  if (on && planMode) setPlanMode(false);
   walkMode = on;
+  wideLens = on; fitLens();
+  walkVel.set(0, 0, 0);
   stopTour();
   animState = null;
   deselect();
@@ -819,10 +882,12 @@ function setWalkMode(on) {
     toggleState.cutaway = false;
     applyToggles();
     syncToggleChips();
-    camera.position.set(0, 1.68, Math.min(HALL.length - 4, HALL.stageLength + HALL.stairDepth + 16));
-    fpYaw = 0; fpPitch = 0.03;
+    // Start like a guest: just inside the doors, looking down the aisle to the stage
+    camera.position.set(0, 1.68, HALL.length - 2.4);
+    fpYaw = 0; fpPitch = 0.02;
     applyFP();
-    toast('Walk mode — use the circle to move, drag to look');
+    spotIndex = -1;
+    toast('Walk in like a guest: use the circle to move, drag to look');
   } else {
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     const dir = new THREE.Vector3();
@@ -886,6 +951,7 @@ $('sprintBtn').addEventListener('click', () => {
   $('sprintBtn').textContent = fpSprint ? 'Walking faster' : 'Walk faster';
   buzz();
 });
+$('nextSpotBtn').addEventListener('click', () => { buzz(); nextSpot(); });
 $('stageStepBtn').addEventListener('click', () => {
   camera.position.set(0, HALL.stageHeight + 1.68, Math.max(4.8, HALL.stageLength - 2.2));
   fpYaw = Math.PI; fpPitch = -0.04; applyFP(); buzz();
@@ -899,6 +965,16 @@ addEventListener('keydown', e => {
   if (walkMode) return;
   if (selected && (e.code === 'Delete' || e.code === 'Backspace')) { e.preventDefault(); doAction('remove'); }
   if (selected && e.code === 'KeyR') doAction(e.shiftKey ? 'rotL' : 'rotR');
+  // Arrow keys nudge the selected piece 10 cm (50 cm with Shift), relative to the hall
+  const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code];
+  if (selected && nudge) {
+    e.preventDefault();
+    if (!e.repeat) pushHistory();
+    const st = selected.userData.st, d = e.shiftKey ? 0.5 : 0.1;
+    st.x += nudge[0] * d; st.z += nudge[1] * d;
+    clampToHall(st); settleY(selected); applyState(selected); updateSelectionVisual(); scheduleSave();
+  }
+  if (e.code === 'KeyP') setPlanMode(!planMode);
   if (e.code === 'Escape') { deselect(); closeSheet(); }
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); }
 });
@@ -920,24 +996,153 @@ function updateWalk(dt) {
     if (pad.buttons[7]?.pressed || pad.buttons[0]?.pressed) sprint = true;
   }
   if (yawD || pitchD) { fpYaw += yawD; fpPitch = THREE.MathUtils.clamp(fpPitch + pitchD, -1.25, 1.25); applyFP(); }
-  const speed = (sprint ? 11 : 5) * dt;
-  if (Math.abs(fwd) > 0.01 || Math.abs(right) > 0.01) {
-    const f = new THREE.Vector3(-Math.sin(fpYaw), 0, -Math.cos(fpYaw));
-    const r = new THREE.Vector3(Math.cos(fpYaw), 0, -Math.sin(fpYaw));
-    const next = camera.position.clone().addScaledVector(f, fwd * speed).addScaledVector(r, right * speed);
-    next.x = THREE.MathUtils.clamp(next.x, -HALL.width / 2 + 0.85, HALL.width / 2 - 0.85);
-    next.z = THREE.MathUtils.clamp(next.z, 1.2, HALL.length - 0.85);
-    if (getFloorHeightAt(next.x, next.z) - getFloorHeightAt(camera.position.x, camera.position.z) > 0.65) next.z = Math.max(next.z, HALL.stageLength + 0.55);
-    camera.position.x = next.x; camera.position.z = next.z;
+  // Walking pace (1.6 m/s, a relaxed stroll) or faster (4.5 m/s); eases in and out instead of jerking
+  const len = Math.hypot(fwd, right);
+  if (len > 1) { fwd /= len; right /= len; }
+  const pace = sprint ? 4.5 : 1.6;
+  const f = new THREE.Vector3(-Math.sin(fpYaw), 0, -Math.cos(fpYaw));
+  const r = new THREE.Vector3(Math.cos(fpYaw), 0, -Math.sin(fpYaw));
+  const want = f.multiplyScalar(fwd * pace).addScaledVector(r, right * pace);
+  walkVel.lerp(want, Math.min(1, dt * 7));
+  if (walkVel.lengthSq() > 1e-5) {
+    const cur = camera.position;
+    const clampX = v => THREE.MathUtils.clamp(v, -HALL.width / 2 + 0.6, HALL.width / 2 - 0.6);
+    const clampZ = v => THREE.MathUtils.clamp(v, 1.0, HALL.length - 0.6);
+    let nx = clampX(cur.x + walkVel.x * dt), nz = clampZ(cur.z + walkVel.z * dt);
+    const stepUp = (x, z) => getFloorHeightAt(x, z) - getFloorHeightAt(cur.x, cur.z) > 0.65;
+    // If you are already standing inside a piece (e.g. after a jump), you may only move out of it
+    const inside = blockedAt(cur.x, cur.z);
+    const ok = (x, z) => {
+      if (stepUp(x, z)) return false;
+      const b = blockedAt(x, z);
+      if (!b) return true;
+      if (b !== inside) return false;
+      const c = inside.userData.st;
+      return Math.hypot(x - c.x, z - c.z) > Math.hypot(cur.x - c.x, cur.z - c.z);
+    };
+    if (!ok(nx, nz)) {
+      // slide along the table or wall instead of stopping dead
+      if (ok(nx, cur.z)) nz = cur.z;
+      else if (ok(cur.x, nz)) nx = cur.x;
+      else { nx = cur.x; nz = cur.z; walkVel.set(0, 0, 0); }
+    }
+    cur.x = nx; cur.z = nz;
   }
   const ty = getFloorHeightAt(camera.position.x, camera.position.z) + 1.68;
   camera.position.y += (ty - camera.position.y) * Math.min(1, dt * 10);
 }
 
 // =============================================================================
+// 8b. PLAN MODE — a top-down floor plan for arranging the layout
+// -----------------------------------------------------------------------------
+// The camera looks straight down, one finger/left mouse pans, pinch/scroll zooms.
+// A 1 m grid (bold every 5 m) and area names are shown; dragged pieces snap to 25 cm.
+// =============================================================================
+let planMode = false;
+const SNAP = 0.25;
+const planGroup = new THREE.Group();
+planGroup.visible = false;
+scene.add(planGroup);
+let planLabels = [];
+
+function buildPlanOverlay() {
+  planGroup.clear();
+  for (const l of planLabels) l.el.remove();
+  planLabels = [];
+  const W = HALL.width, L = HALL.length, SL = HALL.stageLength, SH = HALL.stageHeight;
+  const thin = [], bold = [];
+  const lineAt = (arr, x1, y, z1, x2, z2) => arr.push(x1, y, z1, x2, y, z2);
+  for (let x = -Math.floor(W / 2); x <= W / 2; x++) {
+    const arr = x % 5 === 0 ? bold : thin;
+    lineAt(arr, x, 0.03, SL, x, L);
+    lineAt(arr, x, SH + 0.03, 0, x, SL);
+  }
+  for (let z = 0; z <= L; z++) {
+    const arr = z % 5 === 0 ? bold : thin;
+    const y = z <= SL ? SH + 0.03 : 0.03;
+    lineAt(arr, -W / 2, y, z, W / 2, z);
+  }
+  const mk = (pts, op) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: op, depthWrite: false, toneMapped: false }));
+    m.renderOrder = 4; m.raycast = noRaycast;
+    planGroup.add(m);
+  };
+  mk(thin, 0.16); mk(bold, 0.42);
+  // Area names (English Garden layout), drawn on the floor plan
+  if (hallStyle === 'garden' && placed.length) {
+    const P = gardenPlan(HALL);
+    const fz = P.feastZ - P.TABLE / 2, ez = P.feastZ + 2.5 * P.TABLE;
+    const areas = [
+      ['Stage', 0, SL * 0.5], ['Couple', -P.mid, P.coupleZ],
+      ['Family feast', -P.mid, (fz + ez) / 2], ['Friends\' feast', -P.mid, P.friendsZ + (P.friendsTables - 1) * P.TABLE / 2],
+      ['OOTD', P.wall - 1.6, P.ootdZ], ['Standing tables', P.mid, (P.standFrom + P.standTo) / 2], ['Cake', P.mid, P.cakeZ],
+      ['Wishing tree', -P.wall + 1.8, P.wishZ], ['Photobooth', -P.wall + 2, P.boothZ], ['Check-in', -P.half - 3.4, P.checkZ],
+      ['Photo wall', P.wall - 1.8, P.photoZ], ['Swing & lounge', P.mid, P.loungeZ + 1], ['OOTD', P.wall - 1.6, P.ootd2Z],
+      ['Aisle', 0, (P.z0 + P.gateZ) / 2], ['Entrance', 0, L - 1.2]
+    ];
+    for (const [name, x, z] of areas) {
+      if (z > L || Math.abs(x) > W / 2) continue;
+      const el = document.createElement('div');
+      el.className = 'plan-label';
+      el.textContent = name;
+      labelsLayer.appendChild(el);
+      planLabels.push({ el, pos: new THREE.Vector3(x, getFloorHeightAt(x, z) + 0.05, z) });
+    }
+  }
+}
+function updatePlanLabels() {
+  for (const it of planLabels) {
+    if (!planMode) { it.el.style.display = 'none'; continue; }
+    const p = it.pos.clone().project(camera);
+    if (p.z > 1) { it.el.style.display = 'none'; continue; }
+    it.el.style.display = 'block';
+    it.el.style.left = `${(p.x * 0.5 + 0.5) * innerWidth}px`;
+    it.el.style.top = `${(-p.y * 0.5 + 0.5) * innerHeight}px`;
+  }
+}
+function planCamera() {
+  const W = HALL.width, L = HALL.length;
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  // Phone (portrait): the hall runs up the screen. Wide screen: it runs across.
+  if (camera.aspect < 1) {
+    const h = Math.max(L / 2 / tanV, W / 2 / (tanV * camera.aspect)) * 1.08;
+    return { pos: [0, h, L / 2 + 0.01], target: [0, 0, L / 2] };
+  }
+  const h = Math.max(L / 2 / (tanV * camera.aspect), W / 2 / tanV) * 1.1;
+  return { pos: [0.01, h, L / 2], target: [0, 0, L / 2] };
+}
+function setPlanMode(on) {
+  if (on && walkMode) setWalkMode(false);
+  stopTour();
+  planMode = on;
+  $('planBtn').classList.toggle('on', on);
+  $('planLbl').textContent = on ? 'Exit plan' : 'Plan';
+  document.body.classList.toggle('plan-mode', on);
+  controls.mouseButtons.LEFT = on ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  controls.touches.ONE = on ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+  controls.enableRotate = !on;
+  controls.screenSpacePanning = true;
+  if (on) {
+    buildPlanOverlay();
+    planGroup.visible = true;
+    const p = planCamera();
+    animState = { sp: camera.position.clone(), ep: new THREE.Vector3(...p.pos), st: controls.target.clone(), et: new THREE.Vector3(...p.target), t: reduceMotion ? 0.999 : 0 };
+    toggleState.cutaway = true; applyToggles(); syncToggleChips();
+    toast('Plan view: drag pieces to arrange them · they snap to 25 cm');
+  } else {
+    planGroup.visible = false;
+    updatePlanLabels();
+    flyTo('overview');
+  }
+  if (selected) updateSelectionVisual();
+}
+
+// =============================================================================
 // 9. CAMERA VIEWS & TOUR
 // =============================================================================
-let animState = null, touring = false, tourTime = 0;
+let animState = null, touring = false;
 function preset(name) {
   const W = HALL.width, L = HALL.length, SL = HALL.stageLength, SH = HALL.stageHeight;
   return {
@@ -954,20 +1159,99 @@ function preset(name) {
   }[name];
 }
 function gardenViews() {
-  const W = HALL.width, L = HALL.length;
-  const half = Math.min(HALL.aisleWidth, W * 0.28) / 2;
-  const z0 = HALL.stageLength + HALL.stairDepth;
-  const side = half + (W / 2 - half) * 0.52, wall = W / 2;
+  // Quick views for each zone of the English Garden layout (positions come from events.js)
+  const P = gardenPlan(HALL);
+  const { L, z0, half, wall, mid } = P;
+  const v = (pos, target) => ({ pos, target, cut: false });
   return {
-    family: { pos: [-wall + 1.1, 1.65, z0 + 0.4], target: [-side + 0.5, 0.85, z0 + 8], cut: false },
-    couple: { pos: [side - 6.4, 1.65, z0 + 3.4], target: [side + 0.8, 1.35, z0 + 4.5], cut: false },
-    mingle: { pos: [half + 1.3, 1.7, z0 + 7.2], target: [side + 0.6, 1.0, z0 + 17], cut: false },
-    photo: { pos: [wall - 7.6, 1.7, z0 + 31.6], target: [wall - 0.5, 1.65, z0 + 31], cut: false },
-    lounge: { pos: [side - 3.4, 1.65, z0 + 30.2], target: [side - 0.8, 0.7, z0 + 34], cut: false },
-    gateway: { pos: [1.4, 1.65, L - 20], target: [0, 2.3, L - 7], cut: false }
+    coupleView: v([-mid, 1.25, P.coupleZ - 0.85], [-mid, 0.95, P.coupleZ + 9]),            // seated at the head table
+    family: v([-half - 0.5, 1.7, P.dividerZ + 1], [-mid, 0.9, P.coupleZ]),
+    friends: v([-half - 0.5, 1.7, P.friendsZ - 3.2], [-mid, 0.9, P.friendsZ + 2 * P.TABLE + 2]),
+    ootd: v([wall - 6.2, 1.65, P.ootdZ + 1.2], [wall - 0.5, 1.6, P.ootdZ]),
+    mingle: v([half + 0.6, 1.7, P.standTo + 1.5], [mid, 1.0, P.standFrom - 2]),
+    cake: v([half + 0.6, 1.6, P.cakeZ + 4.5], [mid, 1.0, P.cakeZ]),
+    tunnel: v([0, 1.65, L - 8.5], [0, 2.1, z0 + 10]),
+    photo: v([half + 1.6, 1.7, P.photoZ - 5], [wall - 0.5, 1.4, P.ootd2Z]),
+    booth: v([-half - 1.2, 1.65, P.boothZ + 1.2], [-wall + 0.5, 1.3, P.boothZ - 0.6]),
+    checkin: v([-half - 2.6, 1.65, L - 1.6], [-half - 3.4, 1.0, P.checkZ])
   };
 }
+// ---- Fly-through: a smooth camera flight through each area, at a little above head height ----
+let tourPath = null;
+function tourStops() {
+  const W = HALL.width, L = HALL.length, SL = HALL.stageLength, SH = HALL.stageHeight, H = HALL.height;
+  if (hallStyle === 'garden' && placed.length) {
+    const P = gardenPlan(HALL);
+    const { z0, half, wall, mid } = P;
+    return [
+      ['Welcome', [0, 2.3, L - 1.2], [0, 1.8, L - 12]],
+      ['Flower tunnel', [0, 1.9, (P.tunnelFrom + L) / 2], [0, 1.7, P.tunnelFrom - 4]],
+      ['Into the hall', [0, 2.1, P.tunnelFrom - 2], [0, SH + 1.4, SL * 0.5]],
+      ['Family feast', [-half - 0.3, 3.0, P.dividerZ], [-mid, 0.8, P.feastZ]],
+      ['Couple’s table', [-mid + 1.8, 2.0, P.coupleZ + 4.5], [-mid, 1.0, P.coupleZ]],
+      ['Stage', [0, 2.3, z0 + 3], [0, SH + 1.6, SL * 0.3]],
+      ['OOTD spot', [wall - 4.6, 1.9, P.ootdZ + 3.2], [wall - 0.5, 1.5, P.ootdZ]],
+      ['Standing tables', [half + 0.4, 2.6, P.standFrom - 1], [mid, 1.0, P.standTo]],
+      ['Cake table', [half + 0.4, 1.9, P.cakeZ - 3.5], [mid, 1.1, P.cakeZ]],
+      ['Photo wall & swing', [half + 0.5, 2.0, P.photoZ - 2], [wall - 0.5, 1.5, P.swingZ]],
+      ['Photobooth', [-half - 0.4, 2.0, P.boothZ - 4.5], [-wall + 0.8, 1.3, P.boothZ]],
+      ['Check-in', [-half + 0.2, 2.0, L - 1.6], [-half - 3.4, 1.0, P.checkZ]],
+      ['The whole hall', [W * 0.3, H - 0.7, L - 1.5], [0, 0.6, L * 0.42]]
+    ];
+  }
+  return [
+    ['Entrance', [0, 2.0, L - 2], [0, SH + 1.2, SL]],
+    ['Aisle', [0, 1.9, SL + 14], [0, SH + 1.4, SL * 0.5]],
+    ['Stage', [0, 2.2, SL + 5], [0, SH + 1.6, SL * 0.3]],
+    ['Side stairs', [-W / 2 + 4.8, SH + 1.6, SL + 7.2], [-W / 2 + 1.3, SH * 0.8, SL + 0.8]],
+    ['Down the hall', [W / 2 - 2, 2.6, SL + 6], [0, 1.2, L - 6]],
+    ['The whole hall', [W * 0.3, HALL.height - 0.7, L - 1.5], [0, 0.6, L * 0.42]]
+  ];
+}
+function startTour() {
+  const stops = tourStops();
+  const P = stops.map(s => new THREE.Vector3(...s[1]));
+  const T = stops.map(s => new THREE.Vector3(...s[2]));
+  // start from where the camera is, so the flight begins smoothly
+  P.unshift(camera.position.clone()); T.unshift(controls.target.clone());
+  const names = ['', ...stops.map(s => s[0])];
+  const pos = new THREE.CatmullRomCurve3(P, false, 'centripetal');
+  const tgt = new THREE.CatmullRomCurve3(T, false, 'centripetal');
+  // time for each leg: by distance at ~2.2 m/s, never rushed, plus a pause to look at each stop
+  const legs = [];
+  for (let i = 1; i < P.length; i++) legs.push(Math.max(3.2, P[i].distanceTo(P[i - 1]) / 2.2));
+  tourPath = { pos, tgt, names, legs, leg: 0, t: 0, hold: 0, n: P.length, shown: -1 };
+  toggleState.cutaway = false; applyToggles(); syncToggleChips();
+}
+function stepTour(dt) {
+  const tp = tourPath;
+  if (!tp) return;
+  if (tp.hold > 0) { tp.hold -= dt; return; }
+  tp.t += dt / tp.legs[tp.leg];
+  if (tp.t >= 1) {
+    tp.t = 0; tp.leg++;
+    if (tp.leg >= tp.legs.length) { stopTour(); toast('Tour finished · tap Tour to fly again'); return; }
+    tp.hold = 1.4;                                   // pause at each stop
+  }
+  const k = tp.t < 0.5 ? 2 * tp.t * tp.t : 1 - Math.pow(-2 * tp.t + 2, 2) / 2;   // ease in and out
+  const u = (tp.leg + k) / (tp.n - 1);
+  camera.position.copy(tp.pos.getPoint(u));
+  controls.target.copy(tp.tgt.getPoint(u));
+  if (tp.shown !== tp.leg) {            // name the place we are flying to
+    tp.shown = tp.leg;
+    showTourCaption(tp.names[tp.leg + 1]);
+  }
+}
+function showTourCaption(text) {
+  const el = $('tourCaption');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(showTourCaption.timer);
+  showTourCaption.timer = setTimeout(() => el.classList.remove('show'), 2600);
+}
 function stopTour() {
+  tourPath = null;
+  $('tourCaption')?.classList.remove('show');
   if (!touring) return;
   touring = false;
   $('tourBtn').classList.remove('on');
@@ -976,6 +1260,7 @@ function stopTour() {
 }
 function flyTo(name) {
   if (walkMode) setWalkMode(false);
+  if (planMode && name !== 'overview') { planMode = false; setPlanMode(false); }
   stopTour();
   const p = preset(name);
   if (!p) return;
@@ -1024,6 +1309,7 @@ function clampToHall(st) {
 }
 
 function applyState(w) {
+  markShadows();
   const st = w.userData.st;
   w.position.set(st.x, st.y, st.z);
   w.rotation.y = st.r;
@@ -1036,7 +1322,7 @@ function supportY(x, z, self) {
   const base = getFloorHeightAt(x, z);
   downRay.set(new THREE.Vector3(x, base + 2.2, z), new THREE.Vector3(0, -1, 0));
   downRay.far = 2.4;
-  const targets = placed.filter(p => p !== self && !p.userData.def.hang && p.userData.content);
+  const targets = placed.filter(p => p !== self && !p.userData.def.hang && !p.userData.def.noStack && p.userData.content);
   let best = base;
   for (const hit of downRay.intersectObjects(targets, true)) {
     if (!hit.face) continue;
@@ -1086,6 +1372,7 @@ function spawn(def, st) {
       w.add(blob);
     }
     if (def.hang) { settleY(w); applyState(w); }
+    markShadows();
     if (selected === w) updateSelectionVisual();
     assignLights(true);
   }).catch(() => {
@@ -1096,6 +1383,7 @@ function spawn(def, st) {
 }
 
 function removePiece(w) {
+  markShadows();
   const i = placed.indexOf(w);
   if (i >= 0) placed.splice(i, 1);
   w.removeFromParent();
@@ -1203,8 +1491,17 @@ function deselect() {
   $('selbar').classList.remove('open');
   $('selbar').setAttribute('aria-hidden', 'true');
 }
+function describePlace(w) {
+  const { st, def } = w.userData;
+  const b = localBoxOf(w);
+  const sx = b ? (b.max.x - b.min.x) * st.s : 0, sz = b ? (b.max.z - b.min.z) * st.s : 0;
+  const side = Math.abs(st.x) < 0.3 ? 'on the centre line' : `${Math.abs(st.x).toFixed(1)} m ${st.x < 0 ? 'left' : 'right'} of centre`;
+  const fromStage = st.z <= HALL.stageLength ? 'on the stage' : `${(st.z - HALL.stageLength).toFixed(1)} m from the stage`;
+  return `${b ? `${sx.toFixed(1)} × ${sz.toFixed(1)} m · ` : ''}${side} · ${fromStage}${def.hang ? ' · hangs' : ''}`;
+}
 function updateSelectionVisual() {
   if (!selected) { ring.visible = false; return; }
+  $('selHint').textContent = walkMode ? 'Exit walk mode to drag it' : describePlace(selected);
   const { size, st, def } = selected.userData;
   const r = Math.max(size.x, size.z) * st.s * 0.6 + 0.18;
   ring.scale.setScalar(r);
@@ -1325,6 +1622,7 @@ addEventListener('pointermove', e => {
   if (p.distanceTo(camera.position) > 120) return;
   const st = drag.w.userData.st;
   st.x = p.x + drag.ox; st.z = p.z + drag.oz;
+  if (planMode) { st.x = Math.round(st.x / SNAP) * SNAP; st.z = Math.round(st.z / SNAP) * SNAP; }
   clampToHall(st);
   settleY(drag.w);
   applyState(drag.w);
@@ -1563,12 +1861,15 @@ document.querySelectorAll('#qualitySeg button').forEach(b => b.addEventListener(
 
 // ---- Top buttons ----
 $('walkBtn').addEventListener('click', () => { buzz(); setWalkMode(!walkMode); });
+$('planBtn').addEventListener('click', () => { buzz(); setPlanMode(!planMode); });
 $('tourBtn').addEventListener('click', () => {
   buzz();
   if (walkMode) setWalkMode(false);
+  if (planMode) setPlanMode(false);
   deselect(); closeSheet();
   touring = !touring;
   animState = null;
+  if (touring) startTour();
   $('tourBtn').classList.toggle('on', touring);
   $('tourLbl').textContent = touring ? 'Stop' : 'Tour';
   $('tourIcon').innerHTML = touring ? '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>' : '<circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/>';
@@ -1816,6 +2117,7 @@ async function applyEvent(ev, view = 'overview') {
   carpetColour = ev.carpet; carpetMat.color.set(carpetColour);
   curtainColour = ev.curtain;
   toggleState.decor = true;
+  if (ev.hall) { Object.assign(HALL, ev.hall); renderDims(); }   // the event's own hall size
   rebuildHall();
   setLightingMood(ev.mood, true);
   renderHallColours(); renderStyleSeg(); syncToggleChips();
@@ -1839,7 +2141,7 @@ $('resetHallBtn').addEventListener('click', () => {
   Object.assign(HALL, DEFAULT_HALL);
   renderDims(); rebuildHall(); scheduleSave(); buzz();
   if (!walkMode) flyTo('aisle');
-  toast('Hall size reset to 100 × 20 m');
+  toast(`Hall size reset to ${DEFAULT_HALL.length} × ${DEFAULT_HALL.width} m`);
 });
 
 // =============================================================================
@@ -1874,10 +2176,7 @@ function animate() {
     updateWalk(dt);
   } else {
     if (touring) {
-      tourTime += dt * 0.2;
-      const z = Math.min(HALL.length - 6, HALL.stageLength + 16 + Math.sin(tourTime) * 10);
-      camera.position.lerp(new THREE.Vector3(Math.sin(tourTime * 0.7) * Math.min(5.5, HALL.width * 0.28), 2.5 + Math.cos(tourTime * 0.9) * 0.6, z), 0.04);
-      controls.target.lerp(new THREE.Vector3(0, HALL.stageHeight + 1.0, HALL.stageLength * 0.5), 0.05);
+      stepTour(dt);
     } else if (animState) {
       animState.t = Math.min(1, animState.t + dt * 1.3);
       const k = 1 - Math.pow(1 - animState.t, 3);
@@ -1900,6 +2199,7 @@ function animate() {
   assignLights();
   fitKeyShadow();
   updateDimensionLabels();
+  updatePlanLabels();
   if (quality === 'high') composer.render(); else renderer.render(scene, camera);
 }
 

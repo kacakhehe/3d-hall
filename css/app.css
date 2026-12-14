@@ -400,3 +400,21 @@ button:disabled { opacity: 0.4; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---------------- Plan mode & tour caption ---------------- */
+.plan-label {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+  color: #fff; background: rgba(30, 24, 18, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.tour-caption {
+  position: fixed; z-index: 30; left: 50%; bottom: calc(var(--nav-h) + 30px + var(--safe-b));
+  transform: translate(-50%, 10px); opacity: 0; pointer-events: none;
+  padding: 10px 22px; border-radius: 999px;
+  font-family: var(--serif); font-size: 22px; font-weight: 600;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+.tour-caption.show { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .tour-caption { transition: none; } }

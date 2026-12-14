@@ -46,8 +46,9 @@ export const MAT = {
   blackMatte: P({ color: 0x1c1c1f, roughness: 0.62 }),
   grille: P({ color: 0x2a2a2e, roughness: 0.9 }),
   porcelain: P({ color: 0xfdfcf8, roughness: 0.16, clearcoat: 0.7 }),
-  glass: P({ color: 0xffffff, roughness: 0.03, transmission: 1, thickness: 0.01, ior: 1.5 }),
-  acrylic: P({ color: 0xf4f8ff, roughness: 0.04, transmission: 1, thickness: 0.03, ior: 1.49 }),
+  // Clear glass/acrylic as glossy transparent surfaces (true transmission would re-draw the whole hall each frame)
+  glass: P({ color: 0xffffff, roughness: 0.04, transparent: true, opacity: 0.2, clearcoat: 1, clearcoatRoughness: 0.04, depthWrite: false }),
+  acrylic: P({ color: 0xf4f8ff, roughness: 0.05, transparent: true, opacity: 0.28, clearcoat: 1, clearcoatRoughness: 0.05, depthWrite: false }),
   wood: P({ color: 0x5b3c27, roughness: 0.48, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
   lightWood: P({ color: 0xbf9a71, roughness: 0.6 }),
   linen: P({ color: 0xf7f3ea, roughness: 0.9, sheen: 0.6, sheenRoughness: 0.7, sheenColor: 0xffffff }),
@@ -112,6 +113,9 @@ const BLOOM_GEO = (() => {
   return g;
 })();
 
+// Light version for tiny or high-up blooms (80 triangles instead of ~360)
+const BLOOM_LOW = new THREE.IcosahedronGeometry(1, 1).scale(1, 0.8, 1);
+
 const LEAF_GEO = (() => {
   const s = new THREE.Shape();
   s.moveTo(0, 0);
@@ -136,16 +140,18 @@ function flowers(parent, opt) {
   const {
     shape = 'dome', center = new THREE.Vector3(), radius = 0.2, count = 40, size = 0.045,
     mat, accent = MAT.ivoryPetal, accentShare = 0.25, leaves = 0.6, seed = 7,
-    width = 1, height = 1, arcFrom = 0, arcTo = Math.PI, depth = 0.12, centers = null
+    width = 1, height = 1, arcFrom = 0, arcTo = Math.PI, depth = 0.12, centers = null,
+    low = false, shadows = true      // low: lighter bloom shape · shadows: cast shadows
   } = opt;
+  const geo = low ? BLOOM_LOW : BLOOM_GEO;
   const r = rng(seed);
   const nAccent = Math.round(count * accentShare);
   const nMain = count - nAccent;
-  const main = new THREE.InstancedMesh(BLOOM_GEO, mat, nMain);
-  const acc = new THREE.InstancedMesh(BLOOM_GEO, accent, Math.max(1, nAccent));
+  const main = new THREE.InstancedMesh(geo, mat, nMain);
+  const acc = new THREE.InstancedMesh(geo, accent, Math.max(1, nAccent));
   const nLeaves = Math.round(count * leaves);
   const leaf = new THREE.InstancedMesh(LEAF_GEO, MAT.leaf, Math.max(1, nLeaves));
-  for (const im of [main, acc, leaf]) { im.castShadow = true; im.receiveShadow = true; im.userData.keep = true; }
+  for (const im of [main, acc, leaf]) { im.castShadow = shadows; im.receiveShadow = true; im.userData.keep = true; }
 
   const sample = () => {
     const dir = new THREE.Vector3();
@@ -977,9 +983,12 @@ function lampPost(tint) {
   return g;
 }
 
+// Banquet sizes: 80 cm of table per guest, 1.1 m wide (plates on both sides plus the
+// garland and candles down the middle), 75 cm high, chair seats 46–50 cm.
+// Tables placed end to end make one long face-to-face feast row.
 function gardenFeastTable(tint) {
   const g = new THREE.Group();
-  const L = 3.0, W = 1.0, H = 0.76;
+  const L = 4.0, W = 1.1, H = 0.75;
   drapedTop(g, L, W, H, velvet(tint));
   // eucalyptus garland down the centre
   const r = rng(91);
@@ -988,23 +997,23 @@ function gardenFeastTable(tint) {
   for (let i = 0; i < n; i++) {
     const z = (r() + r() + r() - 1.5) * 0.12;
     _q.setFromEuler(new THREE.Euler(-Math.PI / 2 + (r() - 0.5) * 1.6, r() * 6.28, (r() - 0.5) * 0.9, 'YXZ'));
-    _m.compose(_p.set((r() - 0.5) * 2.85, H + 0.025 + r() * 0.07, z), _q, _s.setScalar(0.026 + r() * 0.016));
+    _m.compose(_p.set((r() - 0.5) * 3.8, H + 0.025 + r() * 0.07, z), _q, _s.setScalar(0.026 + r() * 0.016));
     leaf.setMatrixAt(i, _m);
   }
   leaf.castShadow = true; leaf.receiveShadow = true; leaf.userData.keep = true;
   g.add(leaf);
-  flowers(g, { shape: 'dome', centers: [V3(-1.15, H + 0.03, 0.04), V3(-0.6, H + 0.03, -0.05), V3(0.0, H + 0.03, 0.05), V3(0.6, H + 0.03, -0.04), V3(1.15, H + 0.03, 0.03)], radius: 0.1, count: 110, size: 0.042, mat: BLOOM.pink, accent: BLOOM.blush, accentShare: 0.4, leaves: 0.4, seed: 92 });
-  for (const x of [-0.9, -0.3, 0.3, 0.9]) taper(g, x, (x > 0 ? 1 : -1) * 0.02, H);
-  for (const x of [-1.35, 1.35]) {
+  flowers(g, { shape: 'dome', centers: [V3(-1.6, H + 0.03, 0.04), V3(-0.8, H + 0.03, -0.05), V3(0.0, H + 0.03, 0.05), V3(0.8, H + 0.03, -0.04), V3(1.6, H + 0.03, 0.03)], radius: 0.12, count: 150, size: 0.042, mat: BLOOM.pink, accent: BLOOM.blush, accentShare: 0.4, leaves: 0.4, seed: 92 });
+  for (const x of [-1.2, -0.4, 0.4, 1.2]) taper(g, x, (x > 0 ? 1 : -1) * 0.02, H);
+  for (const x of [-1.85, 1.85]) {
     add(g, new THREE.CylinderGeometry(0.05, 0.05, 0.2, 24, 1, true), MAT.glass, x, H + 0.11, 0);
     candle(g, x, 0, 0.12, 0.036, H + 0.012);
   }
   for (let i = 0; i < 10; i++) {
     const s = i < 5 ? 1 : -1;
-    const x = -1.2 + (i % 5) * 0.6;
-    placeSetting(g, x, s * 0.3, H);
+    const x = -1.6 + (i % 5) * 0.8;
+    placeSetting(g, x, s * 0.34, H);
     const ch = crossbackChair();
-    ch.position.set(x, 0, s * 0.74);
+    ch.position.set(x, 0, s * 0.77);   // seat front just under the table edge, like a pushed-in chair
     ch.rotation.y = s > 0 ? Math.PI : 0;
     g.add(ch);
   }
@@ -1014,7 +1023,7 @@ function gardenFeastTable(tint) {
 // Bride & groom (makan beradab) table: guests see the front (+Z) with its cascade of flowers
 function coupleTable(tint) {
   const g = new THREE.Group();
-  const L = 2.0, W = 0.8, H = 0.76;
+  const L = 2.0, W = 0.8, H = 0.75;
   drapedTop(g, L, W, H, velvet(tint));
   const main = BLOOM.blush;
   flowers(g, { shape: 'plane', width: 2.0, height: 0.3, depth: 0.14, center: V3(0, H - 0.3, W / 2 + 0.07), count: 300, size: 0.05, mat: main, accent: MAT.ivoryPetal, accentShare: 0.3, leaves: 0.9, seed: 101 });
@@ -1050,7 +1059,7 @@ function gardenBar(tint) {
   for (const [x, col] of drinks) {
     add(g, new THREE.CylinderGeometry(0.09, 0.11, 0.1, 20), GMAT.brass, x, 1.1, -0.08);
     add(g, new THREE.CylinderGeometry(0.105, 0.105, 0.3, 24, 1, true), MAT.glass, x, 1.3, -0.08);
-    add(g, new THREE.CylinderGeometry(0.098, 0.098, 0.22, 24), P({ color: col, roughness: 0.15, transmission: 0.55, thickness: 0.2 }), x, 1.27, -0.08);
+    add(g, new THREE.CylinderGeometry(0.098, 0.098, 0.22, 24), P({ color: col, roughness: 0.15, transparent: true, opacity: 0.82, clearcoat: 0.6 }), x, 1.27, -0.08);
     add(g, new THREE.CylinderGeometry(0.11, 0.11, 0.02, 24), GMAT.brass, x, 1.46, -0.08);
   }
   for (let i = 0; i < 8; i++) add(g, new THREE.CylinderGeometry(0.034, 0.028, 0.11, 18, 1, true), MAT.glass, 0.15 + (i % 4) * 0.13, 1.105, -0.1 + Math.floor(i / 4) * 0.14);
@@ -1126,6 +1135,301 @@ function roundRug(tint) {
   const m = tinted(tint, { map: tex, roughness: 0.95, sheen: 0.6 });
   const rug = add(g, new THREE.CircleGeometry(1.5, 64), m, 0, 0.006, 0, -Math.PI / 2);
   rug.castShadow = false;
+  return g;
+}
+
+
+// Wisteria: long, soft cascades of tiny blooms hanging straight down
+function wisteria(g, tops, len, seed, count = 520) {
+  flowers(g, { shape: 'plane', width: 0.07, height: len, depth: 0.07, centers: tops.map(([x, y, z]) => V3(x, y - len, z)), count, size: 0.018, mat: BLOOM.lilac, accent: MAT.ivoryPetal, accentShare: 0.35, leaves: 0.15, seed, low: true, shadows: false });
+}
+
+// Hanging flower cloud: a soft ball of blooms with wisteria falling beneath (hangs from the ceiling)
+function floralCloud(tint) {
+  const g = new THREE.Group();
+  const drop = 1.5;                       // wisteria length under the cloud
+  const cy = drop + 0.45;
+  add(g, new THREE.CylinderGeometry(0.006, 0.006, 0.8, 4), MAT.cord, 0, cy + 0.6, 0);
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  flowers(g, { shape: 'ball', centers: [V3(0, cy, 0), V3(0.35, cy - 0.05, 0.1), V3(-0.33, cy - 0.04, -0.08), V3(0.05, cy + 0.08, 0.3), V3(-0.05, cy - 0.06, -0.32)], radius: 0.36, count: 420, size: 0.058, mat: main, accent: MAT.ivoryPetal, accentShare: 0.3, leaves: 0.55, seed: 141, low: true, shadows: false });
+  const r = rng(142);
+  const tops = [];
+  for (let i = 0; i < 14; i++) {
+    const a = r() * Math.PI * 2, rr = 0.15 + r() * 0.42;
+    tops.push([Math.cos(a) * rr, cy - 0.25 + r() * 0.12 - (r() * 0.5), Math.sin(a) * rr]);
+  }
+  wisteria(g, tops, drop - 0.2, 143, 520);
+  vines(g, [[0.4, cy - 0.2, 0.1, 0.9], [-0.35, cy - 0.2, -0.1, 1.1], [0.05, cy - 0.25, 0.4, 0.8]], 144);
+  return g;
+}
+
+// Slim ivory arch that spans the aisle; repeated, they form a flower tunnel
+function floralAisleArch(tint) {
+  const g = new THREE.Group();
+  const R = 1.8, post = 1.5;
+  const pts = [];
+  pts.push(V3(-R, 0, 0), V3(-R, post, 0));
+  for (let i = 1; i < 24; i++) { const a = Math.PI - (i / 24) * Math.PI; pts.push(V3(Math.cos(a) * R, post + Math.sin(a) * R, 0)); }
+  pts.push(V3(R, post, 0), V3(R, 0, 0));
+  const path = new THREE.CurvePath();
+  for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
+  add(g, new THREE.TubeGeometry(path, 120, 0.028, 8), GMAT.whiteStone);
+  for (const s of [-1, 1]) add(g, new THREE.CylinderGeometry(0.09, 0.11, 0.05, 16), GMAT.whiteStone, s * R, 0.025, 0);
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  const c = V3(0, post, 0);
+  flowers(g, { shape: 'arc', center: c, radius: R, arcFrom: 0.55, arcTo: 2.6, depth: 0.3, count: 320, size: 0.057, mat: main, accent: MAT.ivoryPetal, accentShare: 0.3, leaves: 0.8, seed: 151, shadows: false });
+  // soft wisteria falling from the crown
+  const tops = [];
+  for (let i = 0; i < 9; i++) { const a = 0.75 + (i / 8) * 1.65; tops.push([Math.cos(a) * R, post + Math.sin(a) * R - 0.08, (i % 2 ? 0.08 : -0.08)]); }
+  wisteria(g, tops, 0.75, 152, 300);
+  flowers(g, { shape: 'dome', centers: [V3(-R, 0.05, 0.12), V3(-R - 0.15, 0.05, -0.1), V3(R, 0.05, 0.12), V3(R + 0.15, 0.05, -0.1)], radius: 0.22, count: 120, size: 0.05, mat: main, accent: BLOOM.lilac, accentShare: 0.3, leaves: 0.9, seed: 153 });
+  return g;
+}
+
+
+// ---------------------------------------------------------------------------
+// Event helpers: signs drawn on a canvas (neon or printed)
+// ---------------------------------------------------------------------------
+function signPlane(w, h, draw, { neon = false, tint = 0xffffff, px = 420 } = {}) {
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * px); c.height = Math.round(h * px);
+  const x = c.getContext('2d');
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  draw(x, c.width, c.height, signFontReady ? '"Cormorant Garamond"' : 'Georgia');
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const mat = neon
+    ? new THREE.MeshBasicMaterial({ map: tex, color: tint, transparent: true, depthWrite: false, toneMapped: false })
+    : P({ map: tex, roughness: 0.7 });
+  if (neon) mat.userData.tint = true;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  m.userData.keep = true;
+  return m;
+}
+const neonText = (text, size, font = 'italic 600') => (x, w, h, f) => {
+  x.font = `${font} ${size}px ${f}, serif`;
+  x.shadowColor = 'rgba(255,255,255,0.9)'; x.shadowBlur = 24; x.fillStyle = '#fff';
+  x.fillText(text, w / 2, h / 2); x.shadowBlur = 6; x.fillText(text, w / 2, h / 2);
+};
+const MIRROR = P({ color: 0xe9eef2, metalness: 1, roughness: 0.04 });
+
+// Large portable air cooler on wheels (the kind hired for halls): 1.1 × 0.75 × 1.9 m
+function portableAircon(tint) {
+  const g = new THREE.Group();
+  const body = tinted(tint, { roughness: 0.4, sheen: 0, clearcoat: 0.4 });
+  add(g, new RoundedBoxGeometry(1.1, 1.78, 0.75, 4, 0.06), body, 0, 1.0, 0);
+  // honeycomb cooling pad (lower front) and louvres (upper front)
+  add(g, new RoundedBoxGeometry(0.92, 0.62, 0.02, 2, 0.01), MAT.grille, 0, 0.55, 0.38);
+  add(g, new RoundedBoxGeometry(0.92, 0.72, 0.02, 2, 0.01), MAT.blackMatte, 0, 1.36, 0.38);
+  const slat = new RoundedBoxGeometry(0.88, 0.035, 0.07, 1, 0.01);
+  for (let i = 0; i < 9; i++) add(g, slat, body, 0, 1.06 + i * 0.075, 0.4, -0.45);
+  // control panel with a small blue display
+  add(g, new RoundedBoxGeometry(0.4, 0.1, 0.03, 2, 0.01), MAT.blackGloss, 0, 1.82, 0.37);
+  add(g, new THREE.PlaneGeometry(0.12, 0.04), new THREE.MeshBasicMaterial({ color: 0x6fd0ff, toneMapped: false }), -0.08, 1.82, 0.388);
+  // water tank window, side handles, casters
+  add(g, new RoundedBoxGeometry(0.02, 0.22, 0.4, 2, 0.01), MAT.acrylic, 0.555, 0.35, 0);
+  for (const s of [-1, 1]) add(g, new RoundedBoxGeometry(0.04, 0.05, 0.3, 2, 0.015), MAT.blackMatte, s * 0.57, 1.6, 0);
+  for (const [x, z] of [[-0.45, -0.3], [0.45, -0.3], [-0.45, 0.3], [0.45, 0.3]]) {
+    add(g, new THREE.CylinderGeometry(0.05, 0.05, 0.04, 16), MAT.blackMatte, x, 0.05, z, 0, 0, Math.PI / 2);
+    add(g, new THREE.BoxGeometry(0.05, 0.06, 0.06), MAT.silver, x, 0.1, z);
+  }
+  return g;
+}
+
+// OOTD spot: arched backdrop with a neon sign, a round posing podium and a full-length mirror
+function ootdSpot(tint) {
+  const g = new THREE.Group();
+  const panel = tinted(tint, { roughness: 0.75, sheen: 0.3 });
+  const W = 2.4, Hs = 2.0, R = W / 2;
+  const sh = new THREE.Shape();
+  sh.moveTo(-R, 0); sh.lineTo(-R, Hs); sh.absarc(0, Hs, R, Math.PI, 0, true); sh.lineTo(R, 0); sh.lineTo(-R, 0);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2, curveSegments: 32 });
+  add(g, geo, panel, 0, 0.08, -0.05);
+  add(g, new RoundedBoxGeometry(2.6, 0.08, 0.4, 2, 0.02), GMAT.whiteStone, 0, 0.04, 0);
+  const sign = signPlane(1.7, 0.6, neonText('#OOTD', 190, '600'), { neon: true, tint: 0xffffff });
+  sign.position.set(0, 2.35, 0.08); g.add(sign);
+  const sub = signPlane(1.6, 0.25, neonText('outfit of the day', 64), { neon: true, tint: 0xfff0f3 });
+  sub.position.set(0, 1.95, 0.08); g.add(sub);
+  // round podium to stand on
+  add(g, new THREE.CylinderGeometry(0.7, 0.72, 0.15, 48), GMAT.whiteStone, 0, 0.075, 0.95);
+  add(g, new THREE.TorusGeometry(0.71, 0.012, 8, 64), GMAT.brass, 0, 0.15, 0.95, Math.PI / 2);
+  // flowers framing the arch
+  gardenCluster(g, {
+    shape: 'dome', radius: 0.3, count: 520, size: 0.058, mat: BLOOM.blush, seed: 161,
+    centers: [V3(-1.2, 0.3, 0.15), V3(-1.4, 0.65, 0.05), V3(-1.25, 1.0, 0.1), V3(-0.95, 0.2, 0.3), V3(0.75, 3.05, 0.12), V3(1.05, 2.8, 0.12), V3(0.4, 3.18, 0.12), V3(1.25, 0.25, 0.2)]
+  });
+  vines(g, [[0.9, 3.0, 0.16, 0.9], [1.15, 2.75, 0.16, 1.1], [-1.25, 1.1, 0.14, 0.6]], 162);
+  // full-length gold mirror on a stand, angled towards the podium
+  const mir = new THREE.Group();
+  add(mir, new RoundedBoxGeometry(0.62, 1.7, 0.03, 3, 0.01), MIRROR, 0, 0.98, 0.02);
+  for (const s of [-1, 1]) add(mir, new RoundedBoxGeometry(0.05, 1.8, 0.05, 2, 0.015), GMAT.brass, s * 0.335, 0.98, 0);
+  for (const y of [0.08, 1.88]) add(mir, new RoundedBoxGeometry(0.72, 0.05, 0.05, 2, 0.015), GMAT.brass, 0, y, 0);
+  add(mir, new THREE.CylinderGeometry(0.012, 0.012, 1.4, 8), GMAT.brass, 0, 0.62, -0.32, 0.45);
+  mir.position.set(1.85, 0, 0.75); mir.rotation.y = -0.6;
+  g.add(mir);
+  return g;
+}
+
+// Floral photobooth: open booth with a flower wall, sheer side drapes, a sign,
+// and a camera with a ring light in front
+function photoBooth(tint) {
+  const g = new THREE.Group();
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  const Wd = 2.6, D = 2.0, Ht = 2.5;
+  add(g, new RoundedBoxGeometry(Wd, 0.08, D, 2, 0.02), GMAT.whiteStone, 0, 0.04, 0);
+  for (const [x, z] of [[-Wd / 2, -D / 2], [Wd / 2, -D / 2], [-Wd / 2, D / 2], [Wd / 2, D / 2]]) add(g, new RoundedBoxGeometry(0.08, Ht, 0.08, 2, 0.02), GMAT.whiteStone, x, Ht / 2 + 0.08, z);
+  for (const z of [-D / 2, D / 2]) add(g, new RoundedBoxGeometry(Wd + 0.08, 0.1, 0.08, 2, 0.02), GMAT.whiteStone, 0, Ht + 0.1, z);
+  for (const x of [-Wd / 2, Wd / 2]) add(g, new RoundedBoxGeometry(0.08, 0.1, D, 2, 0.02), GMAT.whiteStone, x, Ht + 0.1, 0);
+  // flower wall at the back
+  add(g, new RoundedBoxGeometry(Wd - 0.1, Ht - 0.1, 0.06, 2, 0.02), tinted(0xf7efe6, { roughness: 0.9 }), 0, Ht / 2 + 0.1, -D / 2 + 0.02);
+  flowers(g, { shape: 'plane', width: Wd - 0.2, height: Ht - 0.3, depth: 0.1, center: V3(0, Ht / 2 + 0.12, -D / 2 + 0.1), count: 1400, size: 0.06, mat: main, accent: MAT.ivoryPetal, accentShare: 0.35, leaves: 0.3, seed: 171 });
+  // sheer drapes on both sides
+  const drape = new THREE.PlaneGeometry(D, Ht, 40, 4);
+  const p = drape.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 14) * 0.04);
+  drape.computeVertexNormals();
+  const sheer = P({ color: 0xfbf7ef, roughness: 0.9, transparent: true, opacity: 0.75, side: THREE.DoubleSide, sheen: 0.6, sheenColor: 0xffffff });
+  for (const s of [-1, 1]) add(g, drape, sheer, s * (Wd / 2 + 0.02), Ht / 2 + 0.08, 0, 0, Math.PI / 2);
+  // header sign
+  add(g, new RoundedBoxGeometry(1.6, 0.36, 0.05, 2, 0.02), GMAT.whiteStone, 0, Ht + 0.38, D / 2);
+  const sign = signPlane(1.5, 0.3, (x, w, h, f) => { x.fillStyle = '#7a5f45'; x.font = `600 80px ${f}, serif`; x.fillText('PHOTO BOOTH', w / 2, h / 2 + 4); });
+  sign.position.set(0, Ht + 0.38, D / 2 + 0.03); g.add(sign);
+  gardenCluster(g, { shape: 'dome', radius: 0.22, count: 260, size: 0.052, mat: main, seed: 172, centers: [V3(-0.95, Ht + 0.2, D / 2 + 0.06), V3(0.95, Ht + 0.2, D / 2 + 0.06), V3(-1.3, 0.15, D / 2 + 0.1)] });
+  // camera on a tripod with a ring light, 2.2 m in front
+  const cam = new THREE.Group();
+  for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; add(cam, new THREE.CylinderGeometry(0.012, 0.012, 1.45, 6), MAT.blackMatte, Math.sin(a) * 0.17, 0.7, Math.cos(a) * 0.17, Math.cos(a) * 0.24, 0, -Math.sin(a) * 0.24); }
+  add(cam, new THREE.CylinderGeometry(0.014, 0.014, 0.3, 6), MAT.blackMatte, 0, 1.5, 0);
+  add(cam, new RoundedBoxGeometry(0.16, 0.11, 0.09, 2, 0.015), MAT.blackGloss, 0, 1.62, 0);
+  add(cam, new THREE.CylinderGeometry(0.04, 0.04, 0.09, 20), MAT.blackGloss, 0, 1.62, -0.08, Math.PI / 2);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.022, 10, 48), new THREE.MeshBasicMaterial({ color: 0xfff6e8, toneMapped: false }));
+  ring.position.set(0, 1.62, -0.05); ring.userData.keep = true; cam.add(ring);
+  cam.position.set(0, 0, D / 2 + 1.9); cam.rotation.y = Math.PI;
+  g.add(cam);
+  // props basket
+  add(g, new THREE.CylinderGeometry(0.22, 0.18, 0.28, 20), GMAT.rope, 1.05, 0.22, D / 2 + 0.55);
+  for (let i = 0; i < 6; i++) add(g, new THREE.CylinderGeometry(0.008, 0.008, 0.45, 5), MAT.gold, 1.0 + (i % 3) * 0.05, 0.5, D / 2 + 0.5 + Math.floor(i / 3) * 0.08, 0.15 * (i % 2 ? 1 : -1));
+  return g;
+}
+
+// Guest check-in desk: guestbook, flowers, a sign, two usher chairs and a "find your seat" board
+function checkInDesk(tint) {
+  const g = new THREE.Group();
+  const L = 2.0, W = 0.65, H = 0.75;
+  drapedTop(g, L, W, H, MAT.linen);
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  flowers(g, { shape: 'plane', width: 2.0, height: 0.22, depth: 0.1, center: V3(0, H - 0.2, W / 2 + 0.06), count: 220, size: 0.048, mat: BLOOM.blush, accent: MAT.ivoryPetal, accentShare: 0.3, leaves: 1.0, seed: 181 });
+  gardenCluster(g, { shape: 'dome', centers: [V3(-0.75, H + 0.02, -0.05)], radius: 0.16, count: 120, size: 0.045, mat: BLOOM.pink, seed: 182 });
+  // open guestbook and pen
+  for (const s of [-1, 1]) add(g, new RoundedBoxGeometry(0.22, 0.02, 0.3, 1, 0.005), MAT.porcelain, s * 0.115, H + 0.02, 0.08, 0, 0, s * -0.06);
+  add(g, new THREE.CylinderGeometry(0.005, 0.005, 0.15, 6), MAT.gold, 0.3, H + 0.02, 0.1, 0, 0.5, Math.PI / 2);
+  // small acrylic "please sign in" sign
+  add(g, new RoundedBoxGeometry(0.3, 0.22, 0.012, 1, 0.004), MAT.acrylic, 0.55, H + 0.13, 0.05);
+  const s1 = signPlane(0.28, 0.2, (x, w, h, f) => { x.fillStyle = '#6b5a3c'; x.font = `italic 600 30px ${f}, serif`; x.fillText('Please', w / 2, h / 2 - 16); x.fillText('sign in', w / 2, h / 2 + 18); });
+  s1.position.set(0.55, H + 0.13, 0.058); g.add(s1);
+  taper(g, 0.85, -0.12, H); taper(g, 0.72, -0.18, H, 0.26);
+  // usher chairs behind
+  for (const x of [-0.45, 0.45]) { const c = crossbackChair(); c.position.set(x, 0, -0.68); g.add(c); }
+  // seating chart on an easel
+  const ez = new THREE.Group();
+  const leg = new THREE.CylinderGeometry(0.016, 0.02, 1.9, 8);
+  add(ez, leg, MAT.wood, -0.38, 0.93, 0.08, -0.12, 0, 0.06); add(ez, leg, MAT.wood, 0.38, 0.93, 0.08, -0.12, 0, -0.06); add(ez, leg, MAT.wood, 0, 0.9, -0.26, 0.24);
+  add(ez, new THREE.BoxGeometry(0.9, 0.03, 0.06), MAT.wood, 0, 0.7, 0.14, -0.12);
+  const board = signPlane(0.84, 1.1, (x, w, h, f) => {
+    x.fillStyle = '#fbf7ef'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#c9a24b'; x.lineWidth = 8; x.strokeRect(14, 14, w - 28, h - 28);
+    x.fillStyle = '#6b5a3c'; x.font = `italic 600 64px ${f}, serif`; x.fillText('Find your seat', w / 2, 90);
+    x.font = `500 22px ${f}, serif`;
+    for (let c = 0; c < 2; c++) for (let r = 0; r < 3; r++) {
+      const cx = w * (c ? 0.72 : 0.28), cy = 180 + r * 120;
+      x.fillText(`TABLE ${c * 3 + r + 1}`, cx, cy);
+      x.fillStyle = 'rgba(107,90,60,0.45)';
+      for (let k = 0; k < 4; k++) x.fillRect(cx - 60, cy + 18 + k * 16, 120, 4);
+      x.fillStyle = '#6b5a3c';
+    }
+  }, { px: 400 });
+  board.material.side = THREE.DoubleSide;
+  board.position.set(0, 1.28, 0.13); board.rotation.x = -0.12; ez.add(board);
+  gardenCluster(ez, { shape: 'dome', centers: [V3(-0.38, 1.82, 0.12), V3(0.36, 0.76, 0.18)], radius: 0.13, count: 120, size: 0.042, mat: main, seed: 183 });
+  ez.position.set(1.65, 0, 0.1); ez.rotation.y = -0.25;
+  g.add(ez);
+  return g;
+}
+
+// Activity corner: a white wishing tree with hanging cards, a polaroid guestbook wall and a card table
+function wishTree(tint) {
+  const g = new THREE.Group();
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  // planter
+  add(g, new THREE.CylinderGeometry(0.32, 0.26, 0.5, 32), GMAT.whiteStone, 0, 0.25, 0);
+  // branches
+  const r = rng(191);
+  const tips = [];
+  const branch = (from, dir, len, depth) => {
+    const to = from.clone().addScaledVector(dir, len);
+    const geo = new THREE.TubeGeometry(new THREE.LineCurve3(from, to), 1, 0.035 * Math.pow(0.6, 3 - depth), 6);
+    add(g, geo, GMAT.whiteStone);
+    if (depth === 0) { tips.push(to); return; }
+    for (let i = 0; i < 3; i++) {
+      const d = dir.clone().add(V3((r() - 0.5) * 1.3, 0.2 + r() * 0.3, (r() - 0.5) * 0.9)).normalize();
+      branch(to, d, len * 0.68, depth - 1);
+    }
+    tips.push(to);
+  };
+  branch(V3(0, 0.45, 0), V3(0, 1, 0), 0.75, 3);
+  // hanging wish cards in pastel colours
+  const cols = [0xf6d3d8, 0xe9e0f4, 0xfbf3da, 0xffffff];
+  const card = new THREE.BoxGeometry(0.06, 0.09, 0.003);
+  tips.forEach((t, i) => {
+    if (t.y < 1.0) return;
+    add(g, new THREE.CylinderGeometry(0.002, 0.002, 0.12, 3), MAT.gold, t.x, t.y - 0.06, t.z);
+    add(g, card, P({ color: cols[i % 4], roughness: 0.8, side: THREE.DoubleSide }), t.x, t.y - 0.16, t.z, 0, r() * 3, 0);
+  });
+  flowers(g, { shape: 'dome', center: V3(0, 0.5, 0), radius: 0.3, count: 140, size: 0.05, mat: main, accent: MAT.ivoryPetal, accentShare: 0.3, leaves: 0.8, seed: 192 });
+  // polaroid wall on an easel stand
+  const pw = new THREE.Group();
+  for (const s of [-1, 1]) add(pw, new RoundedBoxGeometry(0.05, 1.9, 0.05, 2, 0.015), GMAT.brass, s * 0.65, 0.95, 0);
+  add(pw, new RoundedBoxGeometry(1.4, 0.04, 0.4, 2, 0.01), GMAT.brass, 0, 0.02, 0);
+  const wall = signPlane(1.25, 1.3, (x, w, h, f) => {
+    x.fillStyle = '#f7f1e6'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#6b5a3c'; x.font = `italic 600 46px ${f}, serif`; x.fillText('Leave us a memory', w / 2, 50);
+    const pal = ['#d9b8a3', '#a8b8c8', '#c4a8c8', '#b8c8a8', '#e0c49a', '#c8a8b0'];
+    for (let i = 0; i < 16; i++) {
+      const cx = 60 + (i % 4) * 118, cy = 100 + Math.floor(i / 4) * 105;
+      x.save(); x.translate(cx + 45, cy + 45); x.rotate((i * 37 % 11 - 5) * 0.02);
+      x.fillStyle = '#fff'; x.fillRect(-45, -45, 90, 100);
+      x.fillStyle = pal[i % 6]; x.fillRect(-38, -38, 76, 70); x.restore();
+    }
+  }, { px: 400 });
+  wall.position.set(0, 1.2, 0.03); pw.add(wall);
+  add(pw, new RoundedBoxGeometry(1.3, 1.36, 0.03, 2, 0.01), GMAT.whiteStone, 0, 1.2, 0.005);
+  gardenCluster(pw, { shape: 'dome', centers: [V3(-0.6, 1.85, 0.06), V3(0.62, 0.55, 0.06)], radius: 0.14, count: 130, size: 0.045, mat: main, seed: 193 });
+  pw.position.set(1.55, 0, 0.1); pw.rotation.y = -0.3;
+  g.add(pw);
+  // little round table with cards and pens
+  add(g, new THREE.CylinderGeometry(0.35, 0.35, 0.03, 32), GMAT.whiteStone, -1.25, 0.75, 0.3);
+  add(g, new THREE.CylinderGeometry(0.04, 0.05, 0.74, 12), GMAT.brass, -1.25, 0.37, 0.3);
+  add(g, new THREE.CylinderGeometry(0.2, 0.2, 0.02, 24), GMAT.brass, -1.25, 0.01, 0.3);
+  for (let i = 0; i < 5; i++) add(g, card, P({ color: cols[i % 4], roughness: 0.8 }), -1.35 + i * 0.05, 0.77, 0.25 + (i % 2) * 0.08, -Math.PI / 2, 0, i * 0.4);
+  add(g, new THREE.CylinderGeometry(0.035, 0.03, 0.1, 16), MAT.porcelain, -1.1, 0.81, 0.4);
+  return g;
+}
+
+
+// Aisle flower bed: a 4 m long, low bank of blooms that lines the aisle (laid end to end
+// they make a "floor full of flowers"). Other pieces never stack on top of it.
+function aisleBed(tint) {
+  const g = new THREE.Group();
+  const L = 4.0;
+  add(g, new RoundedBoxGeometry(L, 0.1, 0.4, 2, 0.03), P({ color: 0x2f4a2a, roughness: 0.95 }), 0, 0.05, 0);
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  const centers = [];
+  for (let x = -L / 2 + 0.2; x <= L / 2 - 0.2; x += 0.3) centers.push(V3(x, 0.12, (Math.round(x * 10) % 2 ? 0.05 : -0.05)));
+  gardenCluster(g, { shape: 'dome', centers, radius: 0.24, count: 520, size: 0.058, mat: main, seed: 201, low: true, shadows: false });
+  // a few taller lilac and ivory sprays rising out of the bed
+  const sprays = [];
+  for (let x = -L / 2 + 0.45; x < L / 2; x += 0.9) sprays.push(V3(x, 0.36, 0));
+  flowers(g, { shape: 'dome', centers: sprays, radius: 0.1, count: 110, size: 0.04, mat: BLOOM.lilac, accent: MAT.ivoryPetal, accentShare: 0.45, leaves: 0.3, seed: 202, low: true, shadows: false });
   return g;
 }
 
@@ -1325,7 +1629,7 @@ export const CATALOG = [
   { id: 'wine_bottles_01', name: 'Wine bottles', cat: 'decor', kind: 'ph', h: 0.32 },
 
   // ---- English garden ----
-  { id: 'stoneArch', name: 'Stone garden arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 3.9, tint: '#f2c4cc', build: t => stoneArch(t) },
+  { id: 'stoneArch', name: 'Stone garden arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 3.9, walkThrough: true, tint: '#f2c4cc', build: t => stoneArch(t) },
   { id: 'gardenUrn', name: 'Flower urn on pedestal', cat: 'garden', also: 'flowers', kind: 'craft', h: 2.0, tint: '#f2c4cc', build: t => gardenUrn(t) },
   { id: 'hydrangea', name: 'Hydrangea flower bed', cat: 'garden', also: 'flowers', kind: 'craft', h: 0.65, tint: '#f4f3ee', build: t => hydrangeaBed(t) },
   { id: 'lampPost', name: 'Victorian lamp post', cat: 'garden', also: 'lighting', kind: 'craft', h: 3.0, tint: '#2b2b2e', glow: 1, build: t => lampPost(t) },
@@ -1335,6 +1639,14 @@ export const CATALOG = [
   { id: 'gardenBar', name: 'Garden drinks bar', cat: 'garden', also: 'tables', kind: 'craft', h: 1.45, tint: '#f3ecdf', build: t => gardenBar(t) },
   { id: 'hedgeWall', name: 'Hedge wall & neon sign', cat: 'garden', also: 'decor', kind: 'craft', h: 3.0, tint: '#ffe6ec', build: t => hedgeWall(t) },
   { id: 'floralSwing', name: 'Floral photo swing', cat: 'garden', also: 'decor', kind: 'craft', h: 2.95, tint: '#f2c4cc', build: t => floralSwing(t) },
+  { id: 'floralCloud', name: 'Hanging flower cloud', cat: 'garden', also: 'flowers', kind: 'craft', h: 2.4, hang: true, tint: '#f2c4cc', build: t => floralCloud(t) },
+  { id: 'aisleArch', name: 'Flower tunnel arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 3.4, walkThrough: true, tint: '#f2c4cc', build: t => floralAisleArch(t) },
+  { id: 'aisleBed', name: 'Aisle flower bed (4 m)', cat: 'garden', also: 'flowers', kind: 'craft', h: 0.5, tint: '#f2c4cc', noStack: true, build: t => aisleBed(t) },
+  { id: 'aircon', name: 'Portable air cooler (large)', cat: 'decor', also: 'garden', kind: 'craft', h: 1.9, tint: '#eef0f2', build: t => portableAircon(t) },
+  { id: 'ootd', name: 'OOTD spot with podium & mirror', cat: 'garden', kind: 'craft', h: 3.4, tint: '#f6e3e1', build: t => ootdSpot(t) },
+  { id: 'photoBooth', name: 'Floral photobooth', cat: 'garden', kind: 'craft', h: 2.8, tint: '#f2c4cc', build: t => photoBooth(t) },
+  { id: 'checkIn', name: 'Guest check-in desk', cat: 'garden', kind: 'craft', h: 1.95, tint: '#f2c4cc', build: t => checkInDesk(t) },
+  { id: 'wishTree', name: 'Wishing tree & polaroid wall', cat: 'garden', kind: 'craft', h: 2.4, tint: '#f2c4cc', build: t => wishTree(t) },
   { id: 'rug', name: 'Round lounge rug', cat: 'garden', also: 'decor', kind: 'craft', h: 0.02, tint: '#e8dcc4', flat: true, build: t => roundRug(t) },
 
   // ---- Stage & music ----
