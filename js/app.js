@@ -19,8 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, thumbUrl,
   loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261215b';
-import { EVENTS } from './events.js?v=20261215b';
+} from './catalog.js?v=20261215c';
+import { EVENTS } from './events.js?v=20261215c';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -75,7 +75,7 @@ const HALL = {
   height: clampN(params.get('h') ?? S.hall?.height, LIMITS.height, DEFAULT_HALL.height),
   stageLength: clampN(params.get('sl') ?? S.hall?.stageLength, LIMITS.stageLength, DEFAULT_HALL.stageLength),
   stageHeight: clampN(params.get('sh') ?? S.hall?.stageHeight, LIMITS.stageHeight, DEFAULT_HALL.stageHeight),
-  aisleWidth: 4.4,
+  aisleWidth: 3.0,   // a real wedding aisle: room for the couple and two attendants side by side
   stairDepth: 2.2
 };
 const toggleState = Object.assign({ decor: true, sideStairs: true, centerStairs: true, cutaway: false, dimensions: false }, S.toggles || {});
@@ -100,6 +100,9 @@ scene.background = new THREE.Color(0x14110e);
 scene.fog = new THREE.FogExp2(0x1a1612, 0.0038);
 
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
+// Lens close to the human eye: ~40° on wide screens (50° would act like a wide-angle lens), 52° on phones
+function fitLens() { camera.fov = camera.aspect >= 1 ? 40 : 52; camera.updateProjectionMatrix(); }
+fitLens();
 camera.position.set(0, 2.25, 29);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -437,7 +440,7 @@ function rebuildHall() {
   wallRough.repeat.copy(wallDiff.repeat);
   fabricNorm.repeat.set(Math.max(4, Math.round(W * 0.9)), Math.max(8, Math.round(L * 0.8)));
   fabricRough.repeat.copy(fabricNorm.repeat);
-  carpetTex.repeat.set(Math.max(2, Math.round(W / 3)), Math.max(4, Math.round(L / 3)));
+  carpetTex.repeat.set(Math.max(4, Math.round(W / 1.6)), Math.max(8, Math.round(L / 1.6)));   // one tile ≈ 1.6 m, like a real banquet carpet
 
   pelaminSpot.position.set(0, Math.min(H - 0.6, SH + 5.8), SL + 1.5);
   pelaminSpot.target.position.set(0, SH + 0.8, Math.min(3.8, SL * 0.45));
@@ -938,14 +941,14 @@ let animState = null, touring = false, tourTime = 0;
 function preset(name) {
   const W = HALL.width, L = HALL.length, SL = HALL.stageLength, SH = HALL.stageHeight;
   return {
-    aisle: { pos: [0, 2.25, Math.min(L - 4, SL + 19)], target: [0, SH + 1.0, SL * 0.55], cut: false },
-    stage: { pos: [0, SH + 1.6, SL + 6.5], target: [0, SH + 1.1, SL * 0.35], cut: false },
+    aisle: { pos: [0, 1.65, Math.min(L - 4, SL + 19)], target: [0, SH + 1.4, SL * 0.55], cut: false },
+    stage: { pos: [0, 1.7, SL + 7.5], target: [0, SH + 1.5, SL * 0.35], cut: false },
     sideStairs: { pos: [-W / 2 + 4.8, SH + 1.6, SL + 7.2], target: [-W / 2 + 1.3, SH * 0.8, SL + 0.8], cut: false },
     overview: camera.aspect < 1
       ? { pos: [W * 0.7, Math.max(40, L * 0.62), L * 1.02], target: [0, 0, L * 0.42], cut: true }   // phone (portrait)
       : { pos: [W * 1.8, Math.max(30, L * 0.36), L * 0.72], target: [0, 1.2, L * 0.46], cut: true },
     topDown: { pos: [0, Math.max(45, L * 0.96), L * 0.52], target: [0, 0, L * 0.5], cut: true },
-    entrance: { pos: [0, 3.0, L - 4], target: [0, SH + 1.2, SL], cut: false },
+    entrance: { pos: [0, 1.7, L - 4], target: [0, SH + 1.2, SL], cut: false },
     // English garden event areas (match the layout in events.js)
     ...gardenViews()
   }[name];
@@ -956,12 +959,12 @@ function gardenViews() {
   const z0 = HALL.stageLength + HALL.stairDepth;
   const side = half + (W / 2 - half) * 0.52, wall = W / 2;
   return {
-    family: { pos: [-wall + 1.0, 2.5, z0 + 0.6], target: [-side + 0.6, 0.7, z0 + 9], cut: false },
-    couple: { pos: [side - 6.6, 2.0, z0 + 3.2], target: [side + 0.8, 1.3, z0 + 4.5], cut: false },
-    mingle: { pos: [half + 0.4, 2.8, z0 + 8], target: [side + 0.8, 0.7, z0 + 16.5], cut: false },
+    family: { pos: [-wall + 1.1, 1.65, z0 + 0.4], target: [-side + 0.5, 0.85, z0 + 8], cut: false },
+    couple: { pos: [side - 6.4, 1.65, z0 + 3.4], target: [side + 0.8, 1.35, z0 + 4.5], cut: false },
+    mingle: { pos: [half + 1.3, 1.7, z0 + 7.2], target: [side + 0.6, 1.0, z0 + 17], cut: false },
     photo: { pos: [wall - 7.6, 1.7, z0 + 31.6], target: [wall - 0.5, 1.65, z0 + 31], cut: false },
-    lounge: { pos: [side - 3.6, 2.2, z0 + 30.5], target: [side - 0.8, 0.5, z0 + 34], cut: false },
-    gateway: { pos: [1.6, 2.0, L - 22], target: [0, 2.4, L - 7], cut: false }
+    lounge: { pos: [side - 3.4, 1.65, z0 + 30.2], target: [side - 0.8, 0.7, z0 + 34], cut: false },
+    gateway: { pos: [1.4, 1.65, L - 20], target: [0, 2.3, L - 7], cut: false }
   };
 }
 function stopTour() {
@@ -1856,6 +1859,7 @@ function updateDimensionLabels() {
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
+  fitLens();
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);

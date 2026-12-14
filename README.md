@@ -24,7 +24,7 @@ An interactive Three.js web app for planning an event or wedding hall: a **100 m
 
 When you change a file, bump the build stamp everywhere it appears (the `?v=` links in `index.html` and `js/app.js`, `BUILD` in `index.html`, and `version.json`) so browsers fetch the new copy. For example:
 ```bash
-grep -rl 20261215b index.html js/app.js version.json | xargs sed -i '' 's/20261215b/NEWSTAMP/g'
+grep -rl 20261215c index.html js/app.js version.json | xargs sed -i '' 's/20261215c/NEWSTAMP/g'
 ```
 Visitors whose browser still holds an old page are reloaded onto the new build automatically, because `index.html` checks `version.json`.
 
