@@ -19,7 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, thumbUrl,
   loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261214h';
+} from './catalog.js?v=20261214n';
+import { EVENTS } from './events.js?v=20261214n';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -39,8 +40,8 @@ const LIMITS = {
 };
 const clampN = (v, [min, max], fb) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fb; };
 
-const CARPETS = [['Royal blue', '#1d4070'], ['Burgundy', '#5c1b27'], ['Emerald', '#1f4b3a'], ['Charcoal', '#2f3034'], ['Champagne', '#b8a283'], ['Ivory', '#d8cfbe']];
-const CURTAINS = [['Ivory', '#ffffff'], ['Blush', '#f4d2d4'], ['Champagne', '#efdcb6'], ['Sage', '#d2dec6'], ['Dusty blue', '#cfdae8'], ['Lavender', '#ddd3ee']];
+const CARPETS = [['Royal blue', '#1d4070'], ['Burgundy', '#5c1b27'], ['Emerald', '#1f4b3a'], ['Charcoal', '#2f3034'], ['Champagne', '#b8a283'], ['Ivory', '#d8cfbe'], ['Mist blue', '#8a98a8']];
+const CURTAINS = [['Ivory', '#ffffff'], ['Blush', '#f4d2d4'], ['Champagne', '#efdcb6'], ['Sage', '#d2dec6'], ['Dusty blue', '#cfdae8'], ['Lavender', '#ddd3ee'], ['Forest', '#3e5a43']];
 
 function readSaved() {
   // A shared link (#d=...) wins over what is saved on this device
@@ -75,6 +76,9 @@ toggleState.cutaway = false;
 let carpetColour = S.carpet || CARPETS[0][1];
 let curtainColour = S.curtain || CURTAINS[0][1];
 let currentMood = S.mood || 'ceremony';
+// Hall style: 'classic' (gold Malay pelamin, cream aisle) or 'garden' (English garden: chocolate aisle, no pelamin)
+let hallStyle = S.style === 'garden' ? 'garden' : 'classic';
+const RUNNER_COLOURS = { classic: 0xe3cda8, garden: 0x4a2e24 };
 let quality = S.quality || (coarsePointer ? 'smooth' : 'high');
 
 let tried = new Set();
@@ -264,6 +268,7 @@ const wallMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, map: wallDiff,
 const panelWallMat = new THREE.MeshStandardMaterial({ color: 0xe6e0d5, normalMap: wallNorm, normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.82 });
 const carpetMat = new THREE.MeshPhysicalMaterial({ color: carpetColour, map: carpetTex, normalMap: fabricNorm, normalScale: new THREE.Vector2(0.8, 0.8), roughnessMap: fabricRough, roughness: 0.95, sheen: 0.5, sheenRoughness: 0.8, sheenColor: 0x8899bb });
 const creamCarpetMat = new THREE.MeshPhysicalMaterial({ color: 0xe3cda8, normalMap: aisleNorm, normalScale: new THREE.Vector2(0.65, 0.65), roughness: 0.92, sheen: 0.4, sheenColor: 0xffffff });
+const runnerMat = creamCarpetMat.clone();   // aisle runner + stair treads (colour follows the hall style)
 const brassMat = new THREE.MeshPhysicalMaterial({ color: 0xdcb46e, roughness: 0.26, metalness: 1 });
 const antiqueGoldMat = new THREE.MeshPhysicalMaterial({ color: 0xa88438, roughness: 0.34, metalness: 1 });
 const darkWoodMat = new THREE.MeshPhysicalMaterial({ color: 0x462d1e, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.25 });
@@ -342,7 +347,7 @@ function createStaircase({ width, height, depth, steps, withHandrails = true }) 
   const riserMat = new THREE.MeshStandardMaterial({ color: 0xcab699, roughness: 0.82 });
   for (let i = 0; i < steps; i++) {
     const h = height - i * stepH;
-    const s = new THREE.Mesh(new THREE.BoxGeometry(width, h, stepD + 0.01), [riserMat, riserMat, creamCarpetMat, riserMat, riserMat, riserMat]);
+    const s = new THREE.Mesh(new THREE.BoxGeometry(width, h, stepD + 0.01), [riserMat, riserMat, runnerMat, riserMat, riserMat, riserMat]);
     s.position.set(0, h / 2, stepD * i + stepD / 2);
     s.castShadow = s.receiveShadow = true;
     group.add(s);
@@ -541,6 +546,10 @@ function rebuildHall() {
   ceilingGroup.add(frameInst, ledInst);
 
   // ---- Built-in wedding decor ----
+  runnerMat.color.setHex(RUNNER_COLOURS[hallStyle]);
+  const classicOnly = new THREE.Group();   // gold pelamin, crests, umbrellas: hidden in the garden style
+  classicOnly.visible = hallStyle === 'classic';
+  weddingDecorGroup.add(classicOnly);
   const ct = curtainTextures(W);
   const cg = new THREE.PlaneGeometry(W - 0.1, H - 0.04, Math.min(120, Math.round(W * 5)), 1);
   const pa = cg.attributes.position;
@@ -558,17 +567,17 @@ function rebuildHall() {
     fan.rotation.x = Math.PI; fan.scale.set(1.25, 1, 0.22); crest.add(fan);
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), brassMat);
     gem.position.set(0, -0.05, 0.14); crest.add(gem);
-    weddingDecorGroup.add(crest);
+    classicOnly.add(crest);
   }
 
   const aisleLen = Math.max(2, L - SL - stairDepth);
-  const runner = new THREE.Mesh(new THREE.PlaneGeometry(aisleW, aisleLen), creamCarpetMat);
+  const runner = new THREE.Mesh(new THREE.PlaneGeometry(aisleW, aisleLen), runnerMat);
   runner.rotation.x = -Math.PI / 2; runner.position.set(0, 0.016, SL + stairDepth + aisleLen / 2); runner.receiveShadow = true;
   weddingDecorGroup.add(runner);
   for (const side of [-1, 1]) {
     const border = new THREE.Mesh(new THREE.PlaneGeometry(0.08, aisleLen), brassMat);
     border.rotation.x = -Math.PI / 2; border.position.set(side * (aisleW / 2 - 0.04), 0.019, SL + stairDepth + aisleLen / 2);
-    weddingDecorGroup.add(border);
+    classicOnly.add(border);
   }
 
   // Pelamin backdrop
@@ -576,7 +585,7 @@ function rebuildHall() {
   const pelZ = Math.min(2.5, SL * 0.28);
   pel.position.set(0, SH, pelZ);
   pel.scale.setScalar(Math.max(0.55, Math.min(1, (H - SH - 0.5) / 5.7, (W - 3) / 12.6)));
-  weddingDecorGroup.add(pel);
+  classicOnly.add(pel);
   const goldBackMat = new THREE.MeshStandardMaterial({ map: goldCarvedTex, bumpMap: goldCarvedTex, bumpScale: 0.03, emissive: 0xc27b14, emissiveIntensity: 0.35, roughness: 0.42, metalness: 0.5 });
   const pb = new THREE.Mesh(new THREE.BoxGeometry(12.4, 3.85, 0.28), goldBackMat);
   pb.position.set(0, 1.925, 0); pb.castShadow = pb.receiveShadow = true; pel.add(pb);
@@ -612,7 +621,7 @@ function rebuildHall() {
     for (const side of [-1, 1]) {
       const u = createTieredUmbrella();
       u.position.set(side * (aisleW / 2 + 0.48), 0, uStart + i * 3.8);
-      weddingDecorGroup.add(u);
+      classicOnly.add(u);
     }
   }
 
@@ -685,13 +694,14 @@ function populateBuiltInModels() {
   const half = HALL.aisleWidth / 2;
   const span = Math.min(W / 2 - 2.6, 7.6);
   const add = (o) => realModelsGroup.add(o);
+  const classic = hallStyle === 'classic';
 
-  if (builtIn.sofa) {
+  if (classic && builtIn.sofa) {
     const s = spawnModel(builtIn.sofa, 0.98, new THREE.Vector3(0, SH, pelZ + 1.85));
     s.scale.set(1.22, 1.05, 1.05);
     add(s);
   }
-  if (builtIn.shrub) {
+  if (classic && builtIn.shrub) {
     for (let x = -span; x <= span; x += 1.65) {
       if (Math.abs(x) < 2.1) continue;
       add(spawnModel(builtIn.shrub, 0.85, new THREE.Vector3(x, SH, SL - 0.75), x * 1.3));
@@ -700,12 +710,12 @@ function populateBuiltInModels() {
       for (const side of [-1, 1]) add(spawnModel(builtIn.shrub, 0.92, new THREE.Vector3(side * (half + 0.78), 0, z), z * 0.9));
     }
   }
-  if (builtIn.fern) {
+  if (classic && builtIn.fern) {
     for (let z = SL + HALL.stairDepth + 1.0; z <= aisleEnd; z += 1.9) {
       for (const side of [-1, 1]) add(spawnModel(builtIn.fern, 0.78 + ((z * 17) % 3) * 0.08, new THREE.Vector3(side * (half + 0.42), 0, z), z * 1.1 + side));
     }
   }
-  if (builtIn.vaseFlowers) {
+  if (classic && builtIn.vaseFlowers) {
     const pedMat = new THREE.MeshPhysicalMaterial({ color: 0xf2ece1, roughness: 0.35, clearcoat: 0.4 });
     for (const side of [-1, 1]) {
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.65, 24), pedMat);
@@ -928,8 +938,24 @@ function preset(name) {
       ? { pos: [W * 0.7, Math.max(40, L * 0.62), L * 1.02], target: [0, 0, L * 0.42], cut: true }   // phone (portrait)
       : { pos: [W * 1.8, Math.max(30, L * 0.36), L * 0.72], target: [0, 1.2, L * 0.46], cut: true },
     topDown: { pos: [0, Math.max(45, L * 0.96), L * 0.52], target: [0, 0, L * 0.5], cut: true },
-    entrance: { pos: [0, 3.0, L - 4], target: [0, SH + 1.2, SL], cut: false }
+    entrance: { pos: [0, 3.0, L - 4], target: [0, SH + 1.2, SL], cut: false },
+    // English garden event areas (match the layout in events.js)
+    ...gardenViews()
   }[name];
+}
+function gardenViews() {
+  const W = HALL.width, L = HALL.length;
+  const half = Math.min(HALL.aisleWidth, W * 0.28) / 2;
+  const z0 = HALL.stageLength + HALL.stairDepth;
+  const side = half + (W / 2 - half) * 0.52, wall = W / 2;
+  return {
+    family: { pos: [-wall + 1.0, 2.5, z0 + 0.6], target: [-side + 0.6, 0.7, z0 + 9], cut: false },
+    couple: { pos: [side - 6.6, 2.0, z0 + 3.2], target: [side + 0.8, 1.3, z0 + 4.5], cut: false },
+    mingle: { pos: [half + 0.4, 2.8, z0 + 8], target: [side + 0.8, 0.7, z0 + 16.5], cut: false },
+    photo: { pos: [wall - 7.6, 1.7, z0 + 31.6], target: [wall - 0.5, 1.65, z0 + 31], cut: false },
+    lounge: { pos: [side - 3.6, 2.2, z0 + 30.5], target: [side - 0.8, 0.5, z0 + 34], cut: false },
+    gateway: { pos: [1.6, 2.0, L - 22], target: [0, 2.4, L - 7], cut: false }
+  };
 }
 function stopTour() {
   if (!touring) return;
@@ -1379,7 +1405,7 @@ function buildSave() {
     v: 1,
     hall: { length: HALL.length, width: HALL.width, height: HALL.height, stageLength: HALL.stageLength, stageHeight: HALL.stageHeight },
     toggles: { decor: toggleState.decor, sideStairs: toggleState.sideStairs, centerStairs: toggleState.centerStairs, dimensions: toggleState.dimensions },
-    carpet: carpetColour, curtain: curtainColour, mood: currentMood, quality,
+    carpet: carpetColour, curtain: curtainColour, mood: currentMood, quality, style: hallStyle,
     items: snapshotItems()
   };
 }
@@ -1573,7 +1599,8 @@ function renderCards() {
   const grid = $('cardGrid');
   grid.innerHTML = '';
   const q = searchText.trim().toLowerCase();
-  const list = CATALOG.filter(d => (currentCat === 'all' || d.cat === currentCat) && (!q || d.name.toLowerCase().includes(q) || d.cat.includes(q)));
+  const list = CATALOG.filter(d => (currentCat === 'all' || d.cat === currentCat || d.also === currentCat) && (!q || d.name.toLowerCase().includes(q) || d.cat.includes(q)))
+    .sort((a, b) => (a.cat === currentCat ? 0 : 1) - (b.cat === currentCat ? 0 : 1));   // a group's own pieces first
   if (!list.length) {
     grid.innerHTML = '<div class="empty-note">No pieces match that search.</div>';
     return;
@@ -1732,6 +1759,72 @@ function renderSwatches(boxId, list, current, onPick) {
     box.appendChild(b);
   }
 }
+function renderHallColours() {
+  renderSwatches('carpetSwatches', CARPETS, () => carpetColour, hex => { carpetColour = hex; carpetMat.color.set(hex); });
+  renderSwatches('curtainSwatches', CURTAINS, () => curtainColour, hex => { curtainColour = hex; curtainMat?.color.set(hex); });
+}
+
+// ---- Hall style (classic gold pelamin / English garden) ----
+function renderStyleSeg() {
+  $('gardenViews').hidden = hallStyle !== 'garden';
+  document.querySelectorAll('#styleSeg button').forEach(b => b.classList.toggle('on', b.dataset.style === hallStyle));
+}
+function setHallStyle(style) {
+  if (style === hallStyle) return;
+  hallStyle = style;
+  rebuildHall(); renderStyleSeg(); scheduleSave(); buzz();
+  toast(style === 'garden' ? 'English garden style: chocolate aisle, room for your own arches and flowers' : 'Classic style: gold pelamin and royal umbrellas');
+}
+document.querySelectorAll('#styleSeg button').forEach(b => b.addEventListener('click', () => setHallStyle(b.dataset.style)));
+
+// ---- Ready-made events: one tap lays out a whole styled event ----
+function renderEvents() {
+  const box = $('eventList');
+  box.innerHTML = '';
+  for (const ev of EVENTS) {
+    const card = document.createElement('div');
+    card.className = 'event-card';
+    card.innerHTML = `<div class="event-art" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="event-text"><small>Ready-made event</small><b></b><span></span></div>
+      <button class="soft-btn primary">Set it up</button>`;
+    card.querySelector('b').textContent = ev.name;
+    card.querySelector('span').textContent = ev.blurb;
+    card.querySelector('button').addEventListener('click', () => applyEvent(ev));
+    box.appendChild(card);
+  }
+}
+async function applyEvent(ev) {
+  buzz();
+  if (placed.length) {
+    const ok = await confirmBox(`Set up the ${ev.name}?`, `This swaps the ${placed.length} pieces in your hall for the full ${ev.name} layout. You can undo right after.`, 'Yes, set it up');
+    if (!ok) return;
+  }
+  pushHistory();
+  deselect();
+  for (const w of [...placed]) removePiece(w);
+  hallStyle = ev.style;
+  carpetColour = ev.carpet; carpetMat.color.set(carpetColour);
+  curtainColour = ev.curtain;
+  toggleState.decor = true;
+  rebuildHall();
+  setLightingMood(ev.mood, true);
+  renderHallColours(); renderStyleSeg(); syncToggleChips();
+  const items = ev.build({ ...HALL, aisleWidth: HALL.aisleWidth });
+  for (const it of items) {
+    const def = CATALOG_BY_ID[it.id];
+    if (!def) continue;
+    const st = { x: it.x, y: 0, z: it.z, r: it.r || 0, s: it.s || 1, t: it.t };
+    clampToHall(st);
+    const w = spawn(def, st);
+    settleY(w); applyState(w);
+    w.userData.ready.then(() => { if (!def.hang) { settleY(w); applyState(w); } });
+  }
+  scheduleSave();
+  closeSheet();
+  flyTo('overview');
+  toast(`${ev.name} is ready: ${items.length} pieces placed`, 'Undo', undo);
+}
+
 $('resetHallBtn').addEventListener('click', () => {
   Object.assign(HALL, DEFAULT_HALL);
   renderDims(); rebuildHall(); scheduleSave(); buzz();
@@ -1806,8 +1899,9 @@ renderChips();
 renderProgress();
 renderDims();
 renderToggles();
-renderSwatches('carpetSwatches', CARPETS, () => carpetColour, hex => { carpetColour = hex; carpetMat.color.set(hex); });
-renderSwatches('curtainSwatches', CURTAINS, () => curtainColour, hex => { curtainColour = hex; curtainMat?.color.set(hex); });
+renderHallColours();
+renderStyleSeg();
+renderEvents();
 applyQuality();
 rebuildHall();
 bar.style.width = '70%';
