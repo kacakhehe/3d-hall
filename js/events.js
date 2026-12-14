@@ -15,6 +15,7 @@ const TURN_BACK = Math.PI;        // faces the stage
 export const EVENTS = [
   {
     id: 'englishGarden',
+    link: 'garden',           // direct link: …/3d-hall/?event=garden
     name: 'English Garden wedding',
     blurb: 'Family feast for 50 · bride & groom table · mingle bar · photo corner',
     style: 'garden',          // stone arches instead of the gold pelamin, chocolate aisle
