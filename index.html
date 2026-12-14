@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/app.css?v=20261214h" />
+  <link rel="stylesheet" href="css/app.css?v=20261214n" />
 </head>
 <body>
   <!-- Loading screen -->
@@ -73,11 +73,23 @@
         <button class="view-card" data-view="topDown"><span class="view-ic">▦</span><b>Floor plan</b><small>From above</small></button>
         <button class="view-card" data-view="entrance"><span class="view-ic">⌂</span><b>Entrance</b><small>Guest's first look</small></button>
       </div>
+      <div id="gardenViews" hidden>
+        <h3 class="group-title">Your garden event</h3>
+        <div class="view-grid">
+          <button class="view-card" data-view="family"><span class="view-ic">❦</span><b>Family table</b><small>Feast for 50</small></button>
+          <button class="view-card" data-view="couple"><span class="view-ic">♡</span><b>Bride &amp; groom</b><small>Makan beradab</small></button>
+          <button class="view-card" data-view="mingle"><span class="view-ic">✧</span><b>Mingle bar</b><small>Standing tables</small></button>
+          <button class="view-card" data-view="photo"><span class="view-ic">✿</span><b>Photo corner</b><small>Hedge wall &amp; swing</small></button>
+          <button class="view-card" data-view="lounge"><span class="view-ic">☕</span><b>Lounge</b><small>Sit and chat</small></button>
+          <button class="view-card" data-view="gateway"><span class="view-ic">⌒</span><b>Arch gateway</b><small>Walk-in moment</small></button>
+        </div>
+      </div>
       <p class="hint-line">Tip: drag to look around, pinch or scroll to zoom.</p>
     </div>
 
     <!-- DECORATE -->
     <div class="pane" data-pane="decorate">
+      <div id="eventList"></div>
       <div class="progress-card">
         <div class="progress-top">
           <span class="rank" id="rankName">New planner</span>
@@ -104,6 +116,11 @@
 
     <!-- HALL -->
     <div class="pane" data-pane="hall">
+      <h3 class="group-title">Hall style</h3>
+      <div class="segmented" id="styleSeg">
+        <button data-style="classic">Classic gold</button>
+        <button data-style="garden">English garden</button>
+      </div>
       <h3 class="group-title">Size</h3>
       <div id="dimRows"></div>
       <h3 class="group-title">Show in the hall</h3>
@@ -213,6 +230,6 @@
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=20261214h"></script>
+  <script type="module" src="js/app.js?v=20261214n"></script>
 </body>
 </html>

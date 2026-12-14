@@ -20,11 +20,12 @@ export const SWATCHES = [
   ['Ivory', '#f3ecdf'], ['Blush', '#eab8bd'], ['Rose', '#c95f72'], ['Burgundy', '#7b2234'],
   ['Peach', '#f2b9a0'], ['Lavender', '#b8a6d8'], ['Sage', '#9fb38c'], ['Emerald', '#2f6b4f'],
   ['Dusty blue', '#8ea9c4'], ['Navy', '#23365f'], ['Champagne', '#e3cfa3'], ['Gold', '#c9a24b'],
-  ['Charcoal', '#2b2b2e'], ['White', '#fbfbfb']
+  ['Charcoal', '#2b2b2e'], ['White', '#fbfbfb'], ['Olive velvet', '#4c6638'], ['Chocolate', '#4a2e24']
 ];
 
 export const CATEGORIES = [
   { id: 'all', name: 'All' },
+  { id: 'garden', name: 'English garden' },
   { id: 'seating', name: 'Seating' },
   { id: 'tables', name: 'Tables' },
   { id: 'flowers', name: 'Flowers & plants' },
@@ -135,7 +136,7 @@ function flowers(parent, opt) {
   const {
     shape = 'dome', center = new THREE.Vector3(), radius = 0.2, count = 40, size = 0.045,
     mat, accent = MAT.ivoryPetal, accentShare = 0.25, leaves = 0.6, seed = 7,
-    width = 1, height = 1, arcFrom = 0, arcTo = Math.PI, depth = 0.12
+    width = 1, height = 1, arcFrom = 0, arcTo = Math.PI, depth = 0.12, centers = null
   } = opt;
   const r = rng(seed);
   const nAccent = Math.round(count * accentShare);
@@ -166,7 +167,7 @@ function flowers(parent, opt) {
       dir.set(r() * 2 - 1, shape === 'ball' ? r() * 2 - 1 : r() * 1.15 - 0.15, r() * 2 - 1).normalize();
       pos.copy(dir).multiplyScalar(radius * (0.88 + r() * 0.14));
     }
-    pos.add(center);
+    pos.add(centers ? centers[Math.floor(r() * centers.length)] : center);
     return { pos, dir };
   };
 
@@ -727,6 +728,407 @@ function giftBoxes(tint) {
 // -----------------------------------------------------------------------------
 // Merge every plain mesh of a piece into one mesh per material (fewer draw calls)
 // -----------------------------------------------------------------------------
+// =============================================================================
+// ENGLISH GARDEN COLLECTION
+// Cream stone arches, flower urns, lamp posts, velvet feast tables and photo
+// backdrops, styled after lush English-garden weddings (pastel blooms, sage,
+// eucalyptus, taper candles, crossback chairs).
+// =============================================================================
+
+// Small speckle texture: gives stone and crushed velvet a real surface
+const speckleTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#808080'; x.fillRect(0, 0, 256, 256);
+  const r = rng(404);
+  for (let i = 0; i < 2600; i++) {
+    const v = 100 + Math.floor(r() * 60);
+    x.fillStyle = `rgba(${v},${v},${v},${0.25 + r() * 0.35})`;
+    x.fillRect(r() * 256, r() * 256, 1 + r() * 3, 1 + r() * 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 3);
+  return t;
+})();
+
+// Dense boxwood leaves for the hedge wall
+const hedgeTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const x = c.getContext('2d');
+  x.fillStyle = '#22391f'; x.fillRect(0, 0, 512, 512);
+  const r = rng(808);
+  for (let i = 0; i < 14000; i++) {
+    const h = 88 + r() * 30, s = 30 + r() * 28, l = 16 + r() * 26;
+    x.fillStyle = `hsl(${h},${s}%,${l}%)`;
+    x.beginPath();
+    x.ellipse(r() * 512, r() * 512, 3 + r() * 3, 1.6 + r() * 1.6, r() * Math.PI, 0, Math.PI * 2);
+    x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 2.5);
+  return t;
+})();
+
+const GMAT = {
+  stone: P({ color: 0xeee2cc, roughness: 0.88, bumpMap: speckleTex, bumpScale: 1.4 }),
+  whiteStone: P({ color: 0xf5f2ea, roughness: 0.55, clearcoat: 0.2, bumpMap: speckleTex, bumpScale: 0.4 }),
+  crossWood: P({ color: 0x7a4a2b, roughness: 0.48, clearcoat: 0.3, clearcoatRoughness: 0.4 }),
+  cushion: P({ color: 0xf1e8d6, roughness: 0.9, sheen: 0.7, sheenRoughness: 0.5, sheenColor: 0xffffff }),
+  euca: P({ color: 0x8ea596, roughness: 0.7, sheen: 0.5, sheenColor: 0xd5e8da, side: THREE.DoubleSide }),
+  ivy: P({ color: 0x35612f, roughness: 0.6, side: THREE.DoubleSide }),
+  napkin: P({ color: 0xd9e4ad, roughness: 0.9, sheen: 0.5, sheenColor: 0xffffff }),
+  rope: P({ color: 0xd8c7a6, roughness: 0.95 }),
+  brass: P({ color: 0xc9a25c, metalness: 1, roughness: 0.36 }),
+  hedge: P({ map: hedgeTex, bumpMap: hedgeTex, bumpScale: 4, roughness: 0.9 }),
+  bulb: new THREE.MeshBasicMaterial({ color: 0xffd9a0 })
+};
+GMAT.bulb.toneMapped = false;
+GMAT.bulb.color.setRGB(3.4, 2.3, 1.2); // warm glow that gently blooms
+
+// Pastel garden blooms (pink, blush, lilac, butter yellow)
+const bloom = (hex) => P({ color: hex, roughness: 0.6, sheen: 0.8, sheenColor: 0xffffff });
+const BLOOM = { blush: bloom(0xf2c4cc), pink: bloom(0xdf8fa6), lilac: bloom(0xb9a3d6), butter: bloom(0xf1dc8e) };
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// A lush, mixed garden cluster: the piece's own colour plus lilac and butter-yellow accents
+function gardenCluster(g, opt) {
+  const { count, size = 0.05, seed = 1 } = opt;
+  flowers(g, { accent: MAT.ivoryPetal, accentShare: 0.3, leaves: 0.8, ...opt });
+  flowers(g, { ...opt, count: Math.round(count * 0.35), size: size * 0.85, mat: BLOOM.lilac, accent: BLOOM.butter, accentShare: 0.35, leaves: 0.3, seed: seed + 50 });
+}
+
+// Trailing ivy that spills down from urns, arches and tables
+function vines(g, strands, seed = 1) {
+  const r = rng(seed);
+  const per = 24;
+  const leaves = new THREE.InstancedMesh(LEAF_GEO, GMAT.ivy, strands.length * per);
+  let k = 0;
+  for (const [x, y, z, len] of strands) {
+    const sway = (r() - 0.5) * 0.22;
+    const pts = [];
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      pts.push(V3(x + Math.sin(t * 2.4) * sway, y - t * len, z + Math.sin(t * Math.PI) * 0.05));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    add(g, new THREE.TubeGeometry(curve, 16, 0.005, 5), GMAT.ivy);
+    for (let i = 0; i < per; i++) {
+      const t = i / per;
+      _q.setFromEuler(new THREE.Euler(Math.PI + (r() - 0.5) * 1.3, r() * 6.28, (r() - 0.5) * 1.4));
+      _m.compose(curve.getPoint(t), _q, _s.setScalar((0.045 + r() * 0.03) * (1 - t * 0.45)));
+      leaves.setMatrixAt(k++, _m);
+    }
+  }
+  leaves.castShadow = true;
+  leaves.userData.keep = true;
+  g.add(leaves);
+}
+
+// Table top with softly draped sides (used by the garden tables)
+function drapedTop(g, L, W, H, cloth) {
+  add(g, new RoundedBoxGeometry(L + 0.06, 0.02, W + 0.06, 2, 0.008), cloth, 0, H, 0);
+  const drape = (w) => {
+    const geo = new THREE.PlaneGeometry(w, H, Math.round(w * 30), 6);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const t = (H / 2 - p.getY(i)) / H;
+      p.setZ(i, Math.sin(p.getX(i) * 24) * 0.02 * t + t * 0.045);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const side = drape(L + 0.06), end = drape(W + 0.06);
+  for (const s of [-1, 1]) {
+    add(g, side, cloth, 0, H / 2, s * (W / 2 + 0.03), 0, s > 0 ? 0 : Math.PI);
+    add(g, end, cloth, s * (L / 2 + 0.03), H / 2, 0, 0, s * Math.PI / 2);
+  }
+}
+
+// Crushed velvet in the piece's colour
+const velvet = (hex) => tinted(hex, { roughness: 0.6, sheen: 0.9, sheenRoughness: 0.35, sheenColor: 0x9fb386, bumpMap: speckleTex, bumpScale: 0.8 });
+
+// Place setting: rattan-gold charger, plate, standing napkin and a glass
+function placeSetting(g, x, z, H) {
+  add(g, new THREE.CylinderGeometry(0.165, 0.165, 0.008, 40), GMAT.brass, x, H + 0.015, z);
+  add(g, new THREE.CylinderGeometry(0.13, 0.11, 0.014, 40), MAT.porcelain, x, H + 0.026, z);
+  add(g, new THREE.ConeGeometry(0.03, 0.16, 8), GMAT.napkin, x, H + 0.113, z);
+  add(g, new THREE.CylinderGeometry(0.034, 0.028, 0.11, 20, 1, true), MAT.glass, x + 0.15, H + 0.065, z * 0.55);
+}
+
+// Taper candle in a small brass holder
+function taper(g, x, z, H, h = 0.32) {
+  add(g, new THREE.CylinderGeometry(0.022, 0.032, 0.05, 16), GMAT.brass, x, H + 0.035, z);
+  candle(g, x, z, h, 0.011, H + 0.06);
+}
+
+function crossbackChair(cushion = GMAT.cushion) {
+  const g = new THREE.Group();
+  const W = GMAT.crossWood;
+  const leg = new THREE.BoxGeometry(0.036, 0.45, 0.036);
+  for (const x of [-0.19, 0.19]) add(g, leg, W, x, 0.225, 0.18);
+  const back = new THREE.BoxGeometry(0.036, 0.93, 0.036);
+  for (const x of [-0.19, 0.19]) add(g, back, W, x, 0.465, -0.19, -0.05);
+  add(g, new THREE.BoxGeometry(0.44, 0.04, 0.42), W, 0, 0.45, 0);
+  add(g, new THREE.BoxGeometry(0.4, 0.06, 0.026), W, 0, 0.88, -0.212, -0.05);
+  add(g, new THREE.BoxGeometry(0.4, 0.03, 0.022), W, 0, 0.53, -0.2, -0.05);
+  const xlen = Math.hypot(0.36, 0.32), ang = Math.atan2(0.32, 0.36);
+  const xb = new THREE.BoxGeometry(xlen, 0.032, 0.018);
+  add(g, xb, W, 0, 0.7, -0.206, -0.05, 0, ang);
+  add(g, xb, W, 0, 0.7, -0.206, -0.05, 0, -ang);
+  const st = new THREE.BoxGeometry(0.38, 0.02, 0.02);
+  add(g, st, W, 0, 0.16, 0.18); add(g, st, W, 0, 0.16, -0.19);
+  const ss = new THREE.BoxGeometry(0.02, 0.02, 0.37);
+  add(g, ss, W, -0.19, 0.16, 0); add(g, ss, W, 0.19, 0.16, 0);
+  add(g, new RoundedBoxGeometry(0.41, 0.05, 0.39, 3, 0.02), cushion, 0, 0.495, 0.005);
+  return g;
+}
+
+function stoneArch(tint) {
+  const g = new THREE.Group();
+  const Wd = 2.9, Ht = 3.7, R = 0.95, spring = 2.35, D = 0.45;
+  const s = new THREE.Shape();
+  s.moveTo(-Wd / 2, 0); s.lineTo(-R, 0); s.lineTo(-R, spring);
+  s.absarc(0, spring, R, Math.PI, 0, true);
+  s.lineTo(R, 0); s.lineTo(Wd / 2, 0); s.lineTo(Wd / 2, Ht); s.lineTo(-Wd / 2, Ht); s.lineTo(-Wd / 2, 0);
+  const frame = new THREE.ExtrudeGeometry(s, { depth: D, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2, curveSegments: 40 });
+  frame.translate(0, 0, -D / 2);
+  add(g, frame, GMAT.stone);
+  // plinths, imposts, pilasters, keystone and cornice
+  for (const x of [-1.2, 1.2]) {
+    add(g, new RoundedBoxGeometry(0.62, 0.42, D + 0.14, 2, 0.02), GMAT.stone, x, 0.21, 0);
+    add(g, new RoundedBoxGeometry(0.6, 0.1, D + 0.1, 2, 0.02), GMAT.stone, x, spring, 0);
+    add(g, new THREE.BoxGeometry(0.34, spring - 0.5, 0.04), GMAT.stone, x, 0.42 + (spring - 0.5) / 2, D / 2 + 0.02);
+  }
+  add(g, new THREE.BoxGeometry(0.26, 0.38, D + 0.06), GMAT.stone, 0, spring + R - 0.02, 0);
+  add(g, new RoundedBoxGeometry(Wd + 0.1, 0.09, D + 0.1, 2, 0.02), GMAT.stone, 0, Ht - 0.02, 0);
+  add(g, new RoundedBoxGeometry(Wd + 0.26, 0.16, D + 0.2, 2, 0.03), GMAT.stone, 0, Ht + 0.1, 0);
+  // flowers spilling over the top corner and gathered at the feet
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  gardenCluster(g, {
+    shape: 'dome', radius: 0.3, count: 460, size: 0.058, mat: main, seed: 31,
+    centers: [V3(-1.3, Ht + 0.18, 0.12), V3(-0.85, Ht + 0.16, 0.16), V3(-1.5, Ht - 0.25, 0.28), V3(-1.2, Ht + 0.2, -0.1),
+      V3(1.35, Ht + 0.15, 0.12), V3(-1.45, 0.12, 0.42), V3(-1.05, 0.08, 0.55), V3(-1.75, 0.1, 0.2), V3(1.4, 0.12, 0.42), V3(1.75, 0.1, 0.18)]
+  });
+  vines(g, [[-1.5, Ht, 0.3, 1.5], [-1.25, Ht, 0.3, 1.0], [-0.95, Ht, 0.3, 0.6], [1.45, Ht, 0.3, 0.8], [-0.7, Ht, 0.28, 0.4]], 33);
+  return g;
+}
+
+function gardenUrn(tint) {
+  const g = new THREE.Group();
+  const M = GMAT.whiteStone;
+  add(g, new RoundedBoxGeometry(0.46, 0.1, 0.46, 2, 0.015), M, 0, 0.05, 0);
+  add(g, new RoundedBoxGeometry(0.4, 0.06, 0.4, 2, 0.01), M, 0, 0.13, 0);
+  add(g, new RoundedBoxGeometry(0.32, 0.8, 0.32, 2, 0.01), M, 0, 0.56, 0);
+  add(g, new RoundedBoxGeometry(0.4, 0.06, 0.4, 2, 0.01), M, 0, 0.99, 0);
+  add(g, new RoundedBoxGeometry(0.46, 0.06, 0.46, 2, 0.015), M, 0, 1.05, 0);
+  const prof = [[0.1, 0], [0.11, 0.03], [0.05, 0.06], [0.045, 0.12], [0.09, 0.15], [0.17, 0.22], [0.21, 0.3], [0.225, 0.36], [0.2, 0.37], [0.001, 0.37]].map(([a, b]) => new THREE.Vector2(a, b));
+  add(g, new THREE.LatheGeometry(prof, 36), MAT.porcelain, 0, 1.08, 0);
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  const top = 1.46;
+  gardenCluster(g, { shape: 'dome', centers: [V3(0, top, 0), V3(0.12, top - 0.05, 0.1), V3(-0.12, top - 0.04, -0.06)], radius: 0.3, count: 190, size: 0.06, mat: main, seed: 7 });
+  // tall lilac spires (delphinium / foxglove feel)
+  flowers(g, { shape: 'plane', width: 0.06, height: 0.5, depth: 0.05, centers: [V3(-0.14, top + 0.12, 0.02), V3(0.1, top + 0.15, -0.08), V3(0.02, top + 0.2, 0.1), V3(0.18, top + 0.08, 0.05)], count: 90, size: 0.026, mat: BLOOM.lilac, accent: BLOOM.blush, accentShare: 0.25, leaves: 0.2, seed: 8 });
+  vines(g, [[0.2, top - 0.05, 0.12, 0.8], [-0.18, top - 0.02, 0.14, 0.62], [0.06, top - 0.02, -0.22, 0.55], [-0.22, top - 0.05, -0.08, 0.9], [0.24, top - 0.05, -0.12, 0.5]], 9);
+  return g;
+}
+
+function hydrangeaBed(tint) {
+  const g = new THREE.Group();
+  const mound = add(g, new THREE.SphereGeometry(0.55, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), MAT.leaf);
+  mound.scale.set(1.2, 0.5, 0.85);
+  // leafy skirt
+  flowers(g, { shape: 'dome', radius: 0.55, count: 1, leaves: 140, size: 0.06, mat: MAT.leaf, seed: 2 });
+  const main = tinted(tint, { roughness: 0.65, sheen: 0.7 });
+  const heads = [[0, 0.42, 0.05], [-0.38, 0.32, 0.14], [0.4, 0.33, 0.1], [-0.16, 0.36, -0.24], [0.24, 0.38, -0.2], [-0.62, 0.2, 0.02], [0.64, 0.21, -0.04]];
+  flowers(g, { shape: 'ball', centers: heads.map(h => V3(...h)), radius: 0.17, count: 420, size: 0.033, mat: main, accent: BLOOM.blush, accentShare: 0.1, leaves: 0.25, seed: 3 });
+  flowers(g, { shape: 'dome', centers: [V3(-0.2, 0.42, 0.2), V3(0.22, 0.44, 0.16), V3(0.48, 0.28, -0.18)], radius: 0.1, count: 22, size: 0.05, mat: BLOOM.pink, accent: BLOOM.butter, accentShare: 0.3, leaves: 0.4, seed: 4 });
+  return g;
+}
+
+function lampPost(tint) {
+  const g = new THREE.Group();
+  const metal = tinted(tint, { roughness: 0.4, metalness: 0.55, sheen: 0 });
+  const base = [[0.2, 0], [0.2, 0.08], [0.15, 0.13], [0.11, 0.38], [0.075, 0.44], [0.06, 0.5]].map(([a, b]) => new THREE.Vector2(a, b));
+  add(g, new THREE.LatheGeometry(base, 8), metal);
+  add(g, new THREE.CylinderGeometry(0.042, 0.055, 2.1, 16), metal, 0, 1.55, 0);
+  for (const y of [0.95, 1.7, 2.5]) add(g, new THREE.TorusGeometry(0.058, 0.014, 8, 20), metal, 0, y, 0, Math.PI / 2);
+  add(g, new THREE.CylinderGeometry(0.075, 0.06, 0.12, 16), metal, 0, 2.62, 0);
+  const lantern = (x, y, z) => {
+    add(g, new THREE.CylinderGeometry(0.06, 0.07, 0.025, 6), metal, x, y, z);
+    add(g, new THREE.CylinderGeometry(0.08, 0.06, 0.2, 6, 1, true), MAT.glass, x, y + 0.11, z);
+    const b = add(g, new THREE.SphereGeometry(0.032, 12, 8), GMAT.bulb, x, y + 0.1, z);
+    b.scale.y = 1.5; b.castShadow = false;
+    add(g, new THREE.ConeGeometry(0.11, 0.1, 6), metal, x, y + 0.26, z);
+    add(g, new THREE.SphereGeometry(0.016, 8, 6), metal, x, y + 0.33, z);
+  };
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + Math.PI / 2;
+    const cx = Math.cos(a), cz = Math.sin(a);
+    const curve = new THREE.QuadraticBezierCurve3(V3(0, 2.6, 0), V3(cx * 0.34, 2.5, cz * 0.34), V3(cx * 0.36, 2.66, cz * 0.36));
+    add(g, new THREE.TubeGeometry(curve, 14, 0.014, 6), metal);
+    lantern(cx * 0.36, 2.66, cz * 0.36);
+  }
+  lantern(0, 2.69, 0);
+  return g;
+}
+
+function gardenFeastTable(tint) {
+  const g = new THREE.Group();
+  const L = 3.0, W = 1.0, H = 0.76;
+  drapedTop(g, L, W, H, velvet(tint));
+  // eucalyptus garland down the centre
+  const r = rng(91);
+  const n = 300;
+  const leaf = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 10), GMAT.euca, n);
+  for (let i = 0; i < n; i++) {
+    const z = (r() + r() + r() - 1.5) * 0.12;
+    _q.setFromEuler(new THREE.Euler(-Math.PI / 2 + (r() - 0.5) * 1.6, r() * 6.28, (r() - 0.5) * 0.9, 'YXZ'));
+    _m.compose(_p.set((r() - 0.5) * 2.85, H + 0.025 + r() * 0.07, z), _q, _s.setScalar(0.026 + r() * 0.016));
+    leaf.setMatrixAt(i, _m);
+  }
+  leaf.castShadow = true; leaf.receiveShadow = true; leaf.userData.keep = true;
+  g.add(leaf);
+  flowers(g, { shape: 'dome', centers: [V3(-1.15, H + 0.03, 0.04), V3(-0.6, H + 0.03, -0.05), V3(0.0, H + 0.03, 0.05), V3(0.6, H + 0.03, -0.04), V3(1.15, H + 0.03, 0.03)], radius: 0.1, count: 110, size: 0.042, mat: BLOOM.pink, accent: BLOOM.blush, accentShare: 0.4, leaves: 0.4, seed: 92 });
+  for (const x of [-0.9, -0.3, 0.3, 0.9]) taper(g, x, (x > 0 ? 1 : -1) * 0.02, H);
+  for (const x of [-1.35, 1.35]) {
+    add(g, new THREE.CylinderGeometry(0.05, 0.05, 0.2, 24, 1, true), MAT.glass, x, H + 0.11, 0);
+    candle(g, x, 0, 0.12, 0.036, H + 0.012);
+  }
+  for (let i = 0; i < 10; i++) {
+    const s = i < 5 ? 1 : -1;
+    const x = -1.2 + (i % 5) * 0.6;
+    placeSetting(g, x, s * 0.3, H);
+    const ch = crossbackChair();
+    ch.position.set(x, 0, s * 0.74);
+    ch.rotation.y = s > 0 ? Math.PI : 0;
+    g.add(ch);
+  }
+  return g;
+}
+
+// Bride & groom (makan beradab) table: guests see the front (+Z) with its cascade of flowers
+function coupleTable(tint) {
+  const g = new THREE.Group();
+  const L = 2.0, W = 0.8, H = 0.76;
+  drapedTop(g, L, W, H, velvet(tint));
+  const main = BLOOM.blush;
+  flowers(g, { shape: 'plane', width: 2.0, height: 0.3, depth: 0.14, center: V3(0, H - 0.3, W / 2 + 0.07), count: 300, size: 0.05, mat: main, accent: MAT.ivoryPetal, accentShare: 0.3, leaves: 0.9, seed: 101 });
+  gardenCluster(g, { shape: 'dome', centers: [V3(-1.0, H - 0.02, 0.36), V3(1.0, H - 0.02, 0.36), V3(-1.08, 0.06, 0.5), V3(1.08, 0.06, 0.5), V3(0, H + 0.02, 0.05)], radius: 0.22, count: 260, size: 0.052, mat: BLOOM.pink, seed: 102 });
+  vines(g, [[-0.8, H - 0.05, 0.5, 0.55], [-0.35, H - 0.1, 0.5, 0.4], [0.2, H - 0.08, 0.5, 0.5], [0.7, H - 0.05, 0.5, 0.6]], 103);
+  for (const x of [-0.38, 0.38]) placeSetting(g, x, -0.16, H);
+  for (const x of [-0.78, 0.78]) taper(g, x, -0.05, H, 0.36);
+  // two cream wing chairs behind the table, facing the guests
+  for (const x of [-0.4, 0.4]) {
+    const c = new THREE.Group();
+    add(c, new RoundedBoxGeometry(0.62, 0.16, 0.56, 3, 0.05), GMAT.cushion, 0, 0.42, 0);
+    add(c, new RoundedBoxGeometry(0.62, 0.78, 0.14, 3, 0.05), GMAT.cushion, 0, 0.86, -0.24, -0.08);
+    for (const s of [-1, 1]) {
+      add(c, new RoundedBoxGeometry(0.1, 0.26, 0.5, 3, 0.04), GMAT.cushion, s * 0.31, 0.6, -0.02);
+      add(c, new RoundedBoxGeometry(0.1, 0.42, 0.18, 3, 0.04), GMAT.cushion, s * 0.3, 1.02, -0.18, -0.08);
+    }
+    for (const [lx, lz] of [[-0.26, 0.22], [0.26, 0.22], [-0.26, -0.24], [0.26, -0.24]]) add(c, new THREE.CylinderGeometry(0.02, 0.014, 0.34, 10), GMAT.brass, lx, 0.17, lz);
+    c.position.set(x, 0, -0.78);
+    g.add(c);
+  }
+  return g;
+}
+
+function gardenBar(tint) {
+  const g = new THREE.Group();
+  const front = tinted(tint, { roughness: 0.5, sheen: 0, clearcoat: 0.2 });
+  add(g, new RoundedBoxGeometry(2.4, 1.0, 0.55, 3, 0.02), front, 0, 0.5, 0);
+  for (const x of [-0.78, 0, 0.78]) add(g, new RoundedBoxGeometry(0.66, 0.7, 0.02, 2, 0.008), GMAT.whiteStone, x, 0.47, 0.28);
+  add(g, new RoundedBoxGeometry(2.52, 0.05, 0.66, 2, 0.01), MAT.porcelain, 0, 1.025, 0.02);
+  flowers(g, { shape: 'plane', width: 2.4, height: 0.2, depth: 0.12, center: V3(0, 0.84, 0.33), count: 200, size: 0.045, mat: BLOOM.blush, accent: MAT.ivoryPetal, accentShare: 0.35, leaves: 1.2, seed: 111 });
+  // lemonade dispensers on brass stands
+  const drinks = [[-0.7, 0xf4a7b6], [-0.3, 0xf3d77a]];
+  for (const [x, col] of drinks) {
+    add(g, new THREE.CylinderGeometry(0.09, 0.11, 0.1, 20), GMAT.brass, x, 1.1, -0.08);
+    add(g, new THREE.CylinderGeometry(0.105, 0.105, 0.3, 24, 1, true), MAT.glass, x, 1.3, -0.08);
+    add(g, new THREE.CylinderGeometry(0.098, 0.098, 0.22, 24), P({ color: col, roughness: 0.15, transmission: 0.55, thickness: 0.2 }), x, 1.27, -0.08);
+    add(g, new THREE.CylinderGeometry(0.11, 0.11, 0.02, 24), GMAT.brass, x, 1.46, -0.08);
+  }
+  for (let i = 0; i < 8; i++) add(g, new THREE.CylinderGeometry(0.034, 0.028, 0.11, 18, 1, true), MAT.glass, 0.15 + (i % 4) * 0.13, 1.105, -0.1 + Math.floor(i / 4) * 0.14);
+  flowers(g, { shape: 'dome', center: V3(0.92, 1.06, -0.05), radius: 0.12, count: 36, size: 0.04, mat: BLOOM.pink, accent: BLOOM.lilac, accentShare: 0.3, leaves: 0.8, seed: 112 });
+  return g;
+}
+
+function hedgeWall(tint) {
+  const g = new THREE.Group();
+  add(g, new RoundedBoxGeometry(3.3, 0.3, 0.42, 2, 0.02), GMAT.whiteStone, 0, 0.15, 0);
+  add(g, new RoundedBoxGeometry(3.2, 2.6, 0.28, 4, 0.05), GMAT.hedge, 0, 1.6, 0);
+  // neon script sign (colour = the piece's colour)
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 320;
+  const x = c.getContext('2d');
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `italic 600 132px ${signFontReady ? '"Cormorant Garamond"' : 'Georgia'}, serif`;
+  x.shadowColor = 'rgba(255,255,255,0.9)'; x.shadowBlur = 26;
+  x.fillStyle = '#ffffff';
+  x.fillText('happily ever after', 512, 160);
+  x.shadowBlur = 8; x.fillText('happily ever after', 512, 160);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const neon = new THREE.MeshBasicMaterial({ map: tex, color: tint, transparent: true, depthWrite: false, toneMapped: false });
+  neon.userData.tint = true;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.78), neon);
+  sign.position.set(0, 1.95, 0.16);
+  sign.userData.keep = true;
+  g.add(sign);
+  gardenCluster(g, {
+    shape: 'dome', radius: 0.3, count: 420, size: 0.058, mat: BLOOM.blush, seed: 121,
+    centers: [V3(-1.45, 0.35, 0.22), V3(-1.1, 0.3, 0.3), V3(-1.6, 0.75, 0.2), V3(-1.2, 0.6, 0.24), V3(1.45, 2.85, 0.18), V3(1.15, 2.95, 0.16), V3(1.6, 2.5, 0.18), V3(1.55, 0.3, 0.24)]
+  });
+  vines(g, [[1.5, 2.9, 0.2, 1.1], [1.25, 2.95, 0.2, 0.7], [1.0, 2.95, 0.18, 0.45]], 122);
+  return g;
+}
+
+function floralSwing(tint) {
+  const g = new THREE.Group();
+  const M = GMAT.whiteStone;
+  for (const s of [-1, 1]) {
+    add(g, new RoundedBoxGeometry(0.12, 2.72, 0.12, 2, 0.02), M, s * 1.05, 1.36, 0);
+    add(g, new RoundedBoxGeometry(0.16, 0.07, 0.9, 2, 0.02), M, s * 1.05, 0.035, 0);
+  }
+  add(g, new RoundedBoxGeometry(2.36, 0.13, 0.15, 2, 0.02), M, 0, 2.78, 0);
+  add(g, new RoundedBoxGeometry(0.92, 0.05, 0.42, 2, 0.015), MAT.lightWood, 0, 0.55, 0);
+  add(g, new RoundedBoxGeometry(0.86, 0.06, 0.38, 3, 0.025), GMAT.cushion, 0, 0.6, 0);
+  for (const s of [-1, 1]) add(g, new THREE.CylinderGeometry(0.011, 0.011, 2.16, 8), GMAT.rope, s * 0.42, 1.64, 0);
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  flowers(g, { shape: 'plane', width: 0.1, height: 2.1, depth: 0.12, centers: [V3(-0.42, 0.6, 0), V3(0.42, 0.6, 0)], count: 360, size: 0.04, mat: main, accent: MAT.ivoryPetal, accentShare: 0.3, leaves: 0.8, seed: 131 });
+  gardenCluster(g, {
+    shape: 'dome', radius: 0.26, count: 300, size: 0.055, mat: main, seed: 132,
+    centers: [V3(-1.0, 2.86, 0.06), V3(-0.62, 2.88, 0.06), V3(-1.08, 2.55, 0.1), V3(0.95, 2.86, 0.06), V3(-1.05, 0.12, 0.3), V3(1.05, 0.12, 0.3), V3(1.2, 0.1, 0.05)]
+  });
+  vines(g, [[-0.95, 2.78, 0.12, 0.9], [-0.6, 2.78, 0.12, 0.55], [0.95, 2.78, 0.12, 0.6], [-1.15, 2.78, 0.1, 1.2]], 133);
+  return g;
+}
+
+function roundRug(tint) {
+  const g = new THREE.Group();
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 512, 512);
+  x.strokeStyle = 'rgba(80,90,60,0.35)';
+  for (const [r, w] of [[236, 14], [212, 3], [150, 2], [70, 2]]) { x.lineWidth = w; x.beginPath(); x.arc(256, 256, r, 0, Math.PI * 2); x.stroke(); }
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    x.beginPath(); x.ellipse(256 + Math.cos(a) * 182, 256 + Math.sin(a) * 182, 14, 6, a, 0, Math.PI * 2); x.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const m = tinted(tint, { map: tex, roughness: 0.95, sheen: 0.6 });
+  const rug = add(g, new THREE.CircleGeometry(1.5, 64), m, 0, 0.006, 0, -Math.PI / 2);
+  rug.castShadow = false;
+  return g;
+}
+
 export function bake(root) {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -852,9 +1254,9 @@ export const CATALOG = [
   { id: 'chiavari', name: 'Gold Chiavari chair', cat: 'seating', kind: 'craft', h: 0.98, tint: '#f3ecdf', build: t => chiavari(tinted(t)) },
   { id: 'ghost', name: 'Ghost chair', cat: 'seating', kind: 'craft', h: 0.95, build: () => ghostChair() },
   { id: 'bridalSofa', name: 'Bridal velvet sofa', cat: 'seating', kind: 'glb', h: 0.95, url: K + 'GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb' },
-  { id: 'ArmChair_01', name: 'Classic armchair', cat: 'seating', kind: 'ph', h: 0.95 },
+  { id: 'ArmChair_01', also: 'garden', name: 'Classic armchair', cat: 'seating', kind: 'ph', h: 0.95 },
   { id: 'GreenChair_01', name: 'Velvet dining chair', cat: 'seating', kind: 'ph', h: 0.9 },
-  { id: 'Sofa_01', name: 'Lounge sofa', cat: 'seating', kind: 'ph', h: 0.85 },
+  { id: 'Sofa_01', also: 'garden', name: 'Lounge sofa', cat: 'seating', kind: 'ph', h: 0.85 },
   { id: 'sofa_02', name: 'Modern sofa', cat: 'seating', kind: 'ph', h: 0.8 },
   { id: 'sofa_03', name: 'Tufted sofa', cat: 'seating', kind: 'ph', h: 0.8 },
   { id: 'mid_century_lounge_chair', name: 'Lounge chair', cat: 'seating', kind: 'ph', h: 0.8 },
@@ -867,11 +1269,11 @@ export const CATALOG = [
   // ---- Tables ----
   { id: 'banquet', name: 'Banquet table for 10', cat: 'tables', kind: 'craft', h: 1.7, tint: '#f3ecdf', build: t => banquetSet(t) },
   { id: 'longTable', name: 'Long feast table', cat: 'tables', kind: 'craft', h: 1.0, tint: '#f3ecdf', build: t => longTable(t) },
-  { id: 'cocktail', name: 'Cocktail table', cat: 'tables', kind: 'craft', h: 1.3, tint: '#f3ecdf', build: t => cocktailTable(t) },
-  { id: 'cake', name: 'Wedding cake table', cat: 'tables', kind: 'craft', h: 1.3, tint: '#eab8bd', build: t => cakeTable(t) },
+  { id: 'cocktail', also: 'garden', name: 'Cocktail table', cat: 'tables', kind: 'craft', h: 1.3, tint: '#f3ecdf', build: t => cocktailTable(t) },
+  { id: 'cake', also: 'garden', name: 'Wedding cake table', cat: 'tables', kind: 'craft', h: 1.3, tint: '#eab8bd', build: t => cakeTable(t) },
   { id: 'round_wooden_table_01', name: 'Round wooden table', cat: 'tables', kind: 'ph', h: 0.76 },
   { id: 'ClassicConsole_01', name: 'Classic console', cat: 'tables', kind: 'ph', h: 0.85 },
-  { id: 'coffee_table_round_01', name: 'Round coffee table', cat: 'tables', kind: 'ph', h: 0.45 },
+  { id: 'coffee_table_round_01', also: 'garden', name: 'Round coffee table', cat: 'tables', kind: 'ph', h: 0.45 },
   { id: 'side_table_tall_01', name: 'Tall side table', cat: 'tables', kind: 'ph', h: 0.7 },
   { id: 'gallinera_table', name: 'Rustic table', cat: 'tables', kind: 'ph', h: 0.76 },
 
@@ -894,9 +1296,9 @@ export const CATALOG = [
   { id: 'Chandelier_02', name: 'Brass chandelier', cat: 'lighting', kind: 'ph', h: 1.0, hang: true, glow: 1 },
   { id: 'Chandelier_03', name: 'Candle chandelier', cat: 'lighting', kind: 'ph', h: 1.0, hang: true, glow: 1 },
   { id: 'chinese_chandelier', name: 'Lantern chandelier', cat: 'lighting', kind: 'ph', h: 1.0, hang: true, glow: 1 },
-  { id: 'lantern_chandelier_01', name: 'Glass lantern pendant', cat: 'lighting', kind: 'ph', h: 0.8, hang: true, glow: 1 },
+  { id: 'lantern_chandelier_01', also: 'garden', name: 'Glass lantern pendant', cat: 'lighting', kind: 'ph', h: 0.8, hang: true, glow: 1 },
   { id: 'candles', name: 'Candle cluster', cat: 'lighting', kind: 'craft', h: 0.35, glow: 0.6, build: () => candleCluster() },
-  { id: 'candelabra', name: 'Floor candelabra', cat: 'lighting', kind: 'craft', h: 1.7, glow: 0.8, build: () => candelabra() },
+  { id: 'candelabra', also: 'garden', name: 'Floor candelabra', cat: 'lighting', kind: 'craft', h: 1.7, glow: 0.8, build: () => candelabra() },
   { id: 'uplight', name: 'Colour uplight', cat: 'lighting', kind: 'craft', h: 0.2, tint: '#b8a6d8', glow: 1.4, build: t => uplight(t) },
   { id: 'Lantern_01', name: 'Brass lantern', cat: 'lighting', kind: 'ph', h: 0.45, glow: 0.5 },
   { id: 'brass_diya_lantern', name: 'Diya lantern', cat: 'lighting', kind: 'ph', h: 0.4, glow: 0.5 },
@@ -905,7 +1307,7 @@ export const CATALOG = [
 
   // ---- Décor ----
   { id: 'umbrella', name: 'Tiered royal umbrella', cat: 'decor', kind: 'craft', h: 4.1, tint: '#c9a24b', build: t => tieredUmbrella(t) },
-  { id: 'welcome', name: 'Welcome sign', cat: 'decor', kind: 'craft', h: 1.7, tint: '#eab8bd', build: t => welcomeSign(t) },
+  { id: 'welcome', also: 'garden', name: 'Welcome sign', cat: 'decor', kind: 'craft', h: 1.7, tint: '#eab8bd', build: t => welcomeSign(t) },
   { id: 'runner', name: 'Aisle runner & petals', cat: 'decor', kind: 'craft', h: 0.02, tint: '#f3ecdf', flat: true, build: t => aisleRunner(t) },
   { id: 'danceFloor', name: 'Dance floor', cat: 'decor', kind: 'craft', h: 0.03, flat: true, build: () => danceFloor() },
   { id: 'balloons', name: 'Balloon bunch', cat: 'decor', kind: 'craft', h: 2.3, tint: '#eab8bd', build: t => balloons(t) },
@@ -921,6 +1323,19 @@ export const CATALOG = [
   { id: 'chinese_screen_panels', name: 'Folding screen', cat: 'decor', kind: 'ph', h: 1.8 },
   { id: 'strawberry_chocolate_cake', name: 'Chocolate cake', cat: 'decor', kind: 'ph', h: 0.12 },
   { id: 'wine_bottles_01', name: 'Wine bottles', cat: 'decor', kind: 'ph', h: 0.32 },
+
+  // ---- English garden ----
+  { id: 'stoneArch', name: 'Stone garden arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 3.9, tint: '#f2c4cc', build: t => stoneArch(t) },
+  { id: 'gardenUrn', name: 'Flower urn on pedestal', cat: 'garden', also: 'flowers', kind: 'craft', h: 2.0, tint: '#f2c4cc', build: t => gardenUrn(t) },
+  { id: 'hydrangea', name: 'Hydrangea flower bed', cat: 'garden', also: 'flowers', kind: 'craft', h: 0.65, tint: '#f4f3ee', build: t => hydrangeaBed(t) },
+  { id: 'lampPost', name: 'Victorian lamp post', cat: 'garden', also: 'lighting', kind: 'craft', h: 3.0, tint: '#2b2b2e', glow: 1, build: t => lampPost(t) },
+  { id: 'gardenTable', name: 'Garden feast table for 10', cat: 'garden', also: 'tables', kind: 'craft', h: 1.2, tint: '#4c6638', build: t => gardenFeastTable(t) },
+  { id: 'coupleTable', name: 'Bride & groom table', cat: 'garden', also: 'tables', kind: 'craft', h: 1.4, tint: '#f3ecdf', build: t => coupleTable(t) },
+  { id: 'crossback', name: 'Crossback chair', cat: 'garden', also: 'seating', kind: 'craft', h: 0.93, build: () => crossbackChair() },
+  { id: 'gardenBar', name: 'Garden drinks bar', cat: 'garden', also: 'tables', kind: 'craft', h: 1.45, tint: '#f3ecdf', build: t => gardenBar(t) },
+  { id: 'hedgeWall', name: 'Hedge wall & neon sign', cat: 'garden', also: 'decor', kind: 'craft', h: 3.0, tint: '#ffe6ec', build: t => hedgeWall(t) },
+  { id: 'floralSwing', name: 'Floral photo swing', cat: 'garden', also: 'decor', kind: 'craft', h: 2.95, tint: '#f2c4cc', build: t => floralSwing(t) },
+  { id: 'rug', name: 'Round lounge rug', cat: 'garden', also: 'decor', kind: 'craft', h: 0.02, tint: '#e8dcc4', flat: true, build: t => roundRug(t) },
 
   // ---- Stage & music ----
   { id: 'piano', name: 'Grand piano', cat: 'stage', kind: 'craft', h: 1.6, tint: '#0e0e10', build: t => grandPiano(t) },
