@@ -19,8 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, thumbUrl,
   loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261215a';
-import { EVENTS } from './events.js?v=20261215a';
+} from './catalog.js?v=20261215b';
+import { EVENTS } from './events.js?v=20261215b';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -61,6 +61,13 @@ function readSaved() {
 const saved = readSaved();
 const S = saved.data || {};
 const params = new URLSearchParams(location.search);
+// Tidy the address after a fresh-version reload (see the check in index.html)
+if (params.has('fresh')) {
+  const clean = new URLSearchParams(location.search);
+  clean.delete('fresh');
+  const qs = clean.toString();
+  window.history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+}
 
 const HALL = {
   length: clampN(params.get('l') ?? S.hall?.length, LIMITS.length, DEFAULT_HALL.length),
