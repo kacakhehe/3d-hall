@@ -198,8 +198,53 @@ function flowers(parent, opt) {
   }
   if (nAccent === 0) acc.count = 0;
   if (nLeaves === 0) leaf.count = 0;
+  main.userData.lod = acc.userData.lod = low ? 'small' : 'bloom';
+  leaf.userData.lod = 'leaf';
+  for (const im of [main, acc, leaf]) im.userData.full = im.count;
   parent.add(main, acc, leaf);
   return main;
+}
+
+// ---- Level of detail: flowers far away use simpler, slightly bigger shapes and fewer of them ----
+const BLOOM_MID = (() => {                                             // ~90 triangles, still shows petals
+  const g = new THREE.SphereGeometry(1, 9, 6), p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const th = Math.atan2(v.z, v.x), ph = Math.acos(THREE.MathUtils.clamp(v.y, -1, 1));
+    v.multiplyScalar(1 + 0.13 * Math.sin(th * 4 + ph * 5) * Math.sin(ph));
+    p.setXYZ(i, v.x, v.y * 0.78, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+})();
+const farBloom = (k) => {                                              // 20 triangles, smooth shaded
+  const g = new THREE.IcosahedronGeometry(1, 0), p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) n.setXYZ(i, p.getX(i), p.getY(i), p.getZ(i));
+  return g.scale(k, 0.8 * k, k);
+};
+const BLOOM_FAR = farBloom(1.28), BLOOM_FARTHEST = farBloom(1.6);
+const farLeaf = (k) => {                                               // 2 triangles
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.24 * k, 0.5 * k, 0, 0, k, 0, -0.24 * k, 0.5 * k, 0], 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0.5, 0, 1, 0.5, 0.5, 1, 0, 0.5], 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+};
+const LEAF_FAR = farLeaf(1.2), LEAF_FARTHEST = farLeaf(1.5);
+const DETAIL = {
+  bloom: [[BLOOM_GEO, 1], [BLOOM_MID, 1], [BLOOM_FAR, 0.65], [BLOOM_FARTHEST, 0.38]],
+  small: [[BLOOM_LOW, 1], [BLOOM_LOW, 1], [BLOOM_FAR, 0.65], [BLOOM_FARTHEST, 0.38]],
+  leaf: [[LEAF_GEO, 1], [LEAF_GEO, 1], [LEAF_FAR, 0.6], [LEAF_FARTHEST, 0.32]]
+};
+// Level 0 = close up … 3 = far away
+export function setDetail(meshes, level) {
+  for (const im of meshes) {
+    const { lod, full } = im.userData;
+    const [geo, share] = DETAIL[lod][level];
+    im.geometry = geo;
+    im.count = Math.ceil(full * share);
+  }
 }
 
 // Wavy table-cloth drape (lathe profile + folds)
@@ -1675,36 +1720,89 @@ function festoonLights() {
   return g;
 }
 
-export function bake(root) {
+// Smooth quality: plain-coloured parts of a piece become one mesh (the colours move into the shape itself),
+// and so do its flowers. A dining table goes from 25 drawing commands to about 8.
+const LITE = {
+  matte: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62 }),
+  matte2: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62, side: THREE.DoubleSide }),
+  metal: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.32, metalness: 1 }),
+  petal: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }),
+  leaf: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.58, side: THREE.DoubleSide })
+};
+function liteGroup(m) {
+  if (!m.isMeshStandardMaterial || m.userData.tint || m.map || m.normalMap || m.alphaMap || m.emissiveMap || m.transparent || m.vertexColors) return null;
+  if (m.emissive.getHex() && m.emissiveIntensity > 0.1) return null;
+  if (m.metalness > 0.5) return LITE.metal;
+  return m.side === THREE.DoubleSide ? LITE.matte2 : LITE.matte;
+}
+function joinFlowers(list) {
+  const groups = new Map(), rest = [];
+  for (const im of list) {
+    if (!im.isInstancedMesh || !im.userData.lod) { rest.push(im); continue; }
+    const leaf = im.userData.lod === 'leaf', own = im.material.userData.tint;
+    const key = `${leaf ? 'leaf' : own ? im.material.uuid : 'petal'}|${im.userData.lod}|${im.castShadow}`;
+    if (!groups.has(key)) groups.set(key, { mat: leaf ? LITE.leaf : own ? im.material : LITE.petal, own, list: [] });
+    groups.get(key).list.push(im);
+  }
+  for (const { mat, own, list: ims } of groups.values()) {
+    // Mix the colours evenly through the list, so showing fewer far away keeps the same blend
+    const picks = [];
+    for (const im of ims) for (let i = 0; i < im.userData.full; i++) picks.push([(i + 0.5) / im.userData.full, im, i]);
+    if (!picks.length) continue;
+    picks.sort((a, b) => a[0] - b[0]);
+    const out = new THREE.InstancedMesh(ims[0].geometry, mat, picks.length);
+    picks.forEach(([, im, i], k) => {
+      im.getMatrixAt(i, _m); out.setMatrixAt(k, _m.premultiply(im.matrix));
+      if (im.instanceColor) im.getColorAt(i, _c); else _c.setRGB(1, 1, 1);
+      out.setColorAt(k, own ? _c : _c.multiply(im.material.color));
+    });
+    out.castShadow = ims[0].castShadow; out.receiveShadow = true;
+    out.userData = { keep: true, lod: ims[0].userData.lod, full: picks.length };
+    rest.push(out);
+  }
+  return rest;
+}
+
+// (splitShadows keeps parts that cast shadows apart from parts that don't, as in the hall's own walls)
+export function bake(root, lite = false, splitShadows = false) {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const buckets = new Map();
   const keep = [];
   root.traverse(o => {
     if (o === root) return;
-    if (o.isInstancedMesh || o.userData.keep || (o.isMesh && Array.isArray(o.material))) { keep.push(o); return; }
+    const flame = lite && o.userData.flame;
+    if (o.isInstancedMesh || (o.userData.keep && !flame) || (o.isMesh && Array.isArray(o.material))) { keep.push(o); return; }
     if (!o.isMesh) return;
     let skip = false;
-    for (let p = o.parent; p && p !== root; p = p.parent) if (p.userData.keep) skip = true;
+    if (!flame) for (let p = o.parent; p && p !== root; p = p.parent) if (p.userData.keep) skip = true;
     if (skip) return;
     const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone());
     for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
     if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
     geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
     geo.morphAttributes = {};
-    const k = o.material.uuid;
-    if (!buckets.has(k)) buckets.set(k, { mat: o.material, geos: [], cast: false });
+    const joined = lite ? liteGroup(o.material) : null;
+    if (joined) {
+      const n = geo.attributes.position.count, col = new Float32Array(n * 3), c = o.material.color;
+      for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    const mat = joined || o.material;
+    const k = mat.uuid + (splitShadows && o.castShadow);
+    if (!buckets.has(k)) buckets.set(k, { mat, geos: [], cast: false, flame });
     const b = buckets.get(k);
     b.geos.push(geo);
     b.cast = b.cast || o.castShadow;
   });
   const out = new THREE.Group();
-  for (const { mat, geos, cast } of buckets.values()) {
+  for (const { mat, geos, cast, flame } of buckets.values()) {
     const merged = mergeGeometries(geos, false);
     if (!merged) continue;
     const m = new THREE.Mesh(merged, mat);
     m.castShadow = cast;
     m.receiveShadow = true;
+    if (flame) m.userData.flame = true;
     out.add(m);
   }
   for (const o of keep) {
@@ -1712,8 +1810,9 @@ export function bake(root) {
     const mw = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
     o.removeFromParent();
     mw.decompose(o.position, o.quaternion, o.scale);
-    out.add(o);
+    o.updateMatrix();
   }
+  for (const o of lite ? joinFlowers(keep) : keep) out.add(o);
   return out;
 }
 
@@ -1910,9 +2009,33 @@ export function thumbUrl(def) {
   return def.kind === 'ph' ? `https://cdn.polyhaven.com/asset_img/thumbs/${def.id}.png?width=256&height=256` : null;
 }
 
+// Pieces of the same kind and colour are built once and then share their shapes and materials
+// (ten dining tables cost the memory of one).
+const templates = new Map();
+function craftTemplate(def, tint, lite) {
+  const key = `${def.id}|${tint}|${lite}`;
+  if (!templates.has(key)) {
+    const t = bake(def.build(tint), lite);
+    t.traverse(o => { if (o.isInstancedMesh) { o.computeBoundingBox(); o.computeBoundingSphere(); } });
+    if (templates.size > 160) templates.delete(templates.keys().next().value);
+    templates.set(key, t);
+  }
+  return templates.get(key);
+}
+function cloneContent(template) {
+  const src = [], out = template.clone(true);
+  template.traverse(o => src.push(o));
+  let i = 0;
+  out.traverse(o => {
+    const from = src[i++];
+    if (o.isInstancedMesh) { o.instanceMatrix = from.instanceMatrix; o.instanceColor = from.instanceColor; }
+  });
+  return out;
+}
+
 // Build or load the 3D content for a catalogue entry (returns a Promise<Group>)
-export async function createContent(def, tint) {
-  if (def.kind === 'craft') return bake(def.build(tint || def.tint));
+export async function createContent(def, tint, lite = false) {
+  if (def.kind === 'craft') return cloneContent(craftTemplate(def, tint || def.tint, lite));
   if (def.kind === 'ph') return fitModel(await loadPolyHaven(def.id), def.h);
   if (def.kind === 'glb') {
     const tweak = def.id === 'bridalSofa' ? sofaTweak : null;
@@ -1930,6 +2053,12 @@ function sofaTweak(mesh) {
 
 // Re-colour every tintable material inside a placed piece
 export function applyTint(obj, hex) {
+  if (!obj.userData.ownColours) {       // give this piece its own colours first, so its twins keep theirs
+    obj.userData.ownColours = true;
+    const copies = new Map();
+    const own = m => { if (!m.userData.tint) return m; if (!copies.has(m)) copies.set(m, m.clone()); return copies.get(m); };
+    obj.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material); });
+  }
   obj.traverse(o => {
     if (!o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
