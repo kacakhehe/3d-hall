@@ -15,7 +15,7 @@ const TURN_BACK = Math.PI;        // faces the stage
 export const EVENTS = [
   {
     id: 'englishGarden',
-    layout: '2026-12-16-3',   // change this when the layout changes: older saved designs are then replaced by the new one
+    layout: '2026-12-16-4',   // change this when the layout changes: older saved designs are then replaced by the new one
     name: 'English Garden wedding',
     blurb: '63 × 18 m · couple’s table in the middle · parents’ round tables · one long table each side · 136 guest seats · a tunnel of flower arches · food and drinks · standing area · photo corner',
     hall: { length: 63, width: 18 },   // the real hall (the ceiling height you set is kept)
@@ -51,9 +51,9 @@ export function gardenPlan(hall) {
     side: (half + 0.5 + wall - 1.0) / 2,                   // one row, centred between the flowers and the food
     parentZ: coupleZ, parentX: 5.7,                                          // parents' round tables, level with the couple
     gapZ: frontEnd + 1.1,
-    // Flower arches over the whole walkway, about 4 m apart: across the open floor, then at every table
-    // joint up to the couple. The walk-through gap has one on each side and stays open.
-    arches: [dineEnd + 11.4, dineEnd + 7.4, dineEnd + 3.4, dineEnd + 0.45, dineEnd - TABLE, dineEnd - 2 * TABLE,
+    // Flower arches over the walkway beside the dining tables only, about 4 m apart, up to the couple.
+    // None from the standing tables to the entrance. The walk-through gap has one on each side and stays open.
+    arches: [dineEnd + 0.45, dineEnd - TABLE, dineEnd - 2 * TABLE,
       frontEnd + 2.5, frontEnd - 0.3, frontEnd - TABLE, frontEnd - 2 * TABLE],
     food: [z0 + 12.8, z0 + 21.4],                          // buffets (clear of the side exits and pillars)
     drinks: [z0 + 15.9, z0 + 24.8],
@@ -74,7 +74,7 @@ export function gardenPlan(hall) {
  *                  and a round table for each set of parents beside it
  *   Right / left : family / friends. One long table each side in two parts (30 + 30 seats),
  *                  with buffets and drinks bars along the wall
- *   Aisle        : flower beds only as far as the dining tables, and flower arches over the whole walkway
+ *   Aisle        : flower beds only as far as the dining tables, and flower arches over the walkway beside them
  *   Middle       : standing tables both sides on an open floor, sweet carts and drinks, festoon lights
  *   Back         : photobooth, OOTD spot, hedge wall, swing, phone and polaroid guest books
  *   Corners      : a large portable air cooler in each corner

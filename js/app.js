@@ -19,8 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, setDetail, bake, thumbUrl,
   loadPolyHaven, loadGLB
-} from './catalog.js?v=20261216e';
-import { EVENTS, gardenPlan } from './events.js?v=20261216e';
+} from './catalog.js?v=20261216f';
+import { EVENTS, gardenPlan } from './events.js?v=20261216f';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1432,7 +1432,7 @@ function gardenViews() {
   const v = (pos, target) => ({ pos, target, cut: false });
   return {
     ...(hallStyle === 'garden' ? {       // stand between two arches, not inside one
-      aisle: v([0, 1.65, P.arches[8] - 0.5], [0, HALL.stageHeight + 1.3, HALL.stageLength * 0.55]),
+      aisle: v([0, 1.65, P.arches.at(-2) - 0.5], [0, HALL.stageHeight + 1.3, HALL.stageLength * 0.55]),
       entrance: v([0, 1.7, L - 1.5], [0, HALL.stageHeight + 0.9, HALL.stageLength])
     } : {}),
     coupleView: v([0, 1.45, P.coupleZ - 0.75], [0, 0.9, P.coupleZ + 12]),                 // what the couple sees
