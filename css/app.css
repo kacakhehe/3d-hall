@@ -318,16 +318,24 @@ button:disabled { opacity: 0.4; cursor: default; }
 .selbar.open { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
 .sel-head { display: flex; align-items: center; gap: 10px; padding: 0 2px 6px 4px; }
 .sel-thumb { width: 44px; height: 44px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); overflow: hidden; flex-shrink: 0; }
+.sel-thumb:empty { display: none; }
 .sel-thumb img { width: 100%; height: 100%; object-fit: contain; }
 .sel-text { flex: 1; min-width: 0; }
 .sel-text b { display: block; font-family: var(--serif); font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sel-text small { font-size: 11.5px; color: var(--muted); }
-.sel-actions { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.sel-text small { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sel-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
 .act { min-height: 52px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; font-weight: 500; color: var(--text); }
 .act:hover { background: var(--accent-soft); }
 .act.on { background: var(--accent-soft); color: var(--accent); }
 .act.danger { color: var(--danger); }
 .act[hidden] { display: none; }
+.tray { display: none; align-items: center; gap: 8px; min-height: 56px; padding: 6px 2px 0; }
+.tray.open { display: flex; }
+.tray-btn { flex-shrink: 0; width: 48px; height: 48px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; transition: transform 0.15s ease; }
+.tray-btn.wide { flex: 1; width: auto; }
+.tray-btn:active { transform: scale(0.94); background: var(--accent-soft); color: var(--accent); }
+.tray input[type="range"] { flex: 1; min-width: 0; height: 44px; accent-color: var(--accent-2); touch-action: none; }
+.tray output { min-width: 42px; text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent); }
 .sel-colours { display: none; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 6px 2px 2px; touch-action: pan-x; }
 .sel-colours.open { display: flex; }
 .sel-colours::-webkit-scrollbar { display: none; }
@@ -465,6 +473,32 @@ body:has(.flying) .toast { top: calc(130px + var(--safe-t)); }
 .edit-bar #editDone { background: var(--accent-2); color: #fff; }
 .edit-bar button:active { transform: scale(0.95); }
 .edit-mode .toast { top: calc(130px + var(--safe-t)); }
+
+/* Map buttons while editing */
+.edit-pad {
+  position: fixed; z-index: 30; right: 16px; top: calc(186px + var(--safe-t)); display: none; flex-direction: column;
+  border-radius: 24px; padding: 2px; background: var(--glass-strong); transition: opacity 0.2s ease;
+}
+.edit-mode .edit-pad { display: flex; }
+.edit-pad button { width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; }
+.edit-pad button:active { transform: scale(0.92); background: var(--accent-soft); }
+.edit-pad button.on { background: var(--accent-2); color: #fff; }
+.plan-mode #padTurn, .plan-mode #padTilt { display: none; }
+@media (max-height: 520px) { .edit-pad { flex-direction: row; } }
+body:has(.sheet.open) .edit-pad { opacity: 0; pointer-events: none; }
+/* Gold knob that turns the chosen piece */
+.turn-knob {
+  position: fixed; z-index: 29; left: 0; top: 0; width: 48px; height: 48px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: var(--accent-2); color: #fff;
+  border: 2px solid rgba(255,255,255,0.85); box-shadow: 0 4px 14px rgba(0,0,0,0.3); touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.turn-knob[hidden] { display: none; }
+.turn-knob.on::after {
+  content: attr(data-deg); position: absolute; bottom: 54px; padding: 4px 10px; border-radius: 999px;
+  background: rgba(20,18,14,0.85); color: #fff; font-size: 13px; font-weight: 600;
+}
+/* Panels step aside while a piece is being dragged */
+.moving-piece .selbar, .moving-piece .edit-pad, .moving-piece .nav { opacity: 0.12; pointer-events: none; }
 
 /* ---------------- Smooth quality ---------------- */
 /* Blurring the moving 3D picture behind every button is slow on phones: use a soft solid panel instead */

@@ -540,7 +540,12 @@ function tieredUmbrella(tint) {
 }
 
 let signFontReady = false;
-export function markFontsReady() { signFontReady = true; }
+// Pieces with lettering wait for the sign font (3 seconds at most), or their words come out too wide
+const LETTERED = new Set(['welcome', 'hedgeWall', 'ootd', 'photoBooth', 'checkIn', 'wishTree', 'phoneBook', 'polaroidBook', 'snackCart']);
+const signFont = !document.fonts ? Promise.resolve() : Promise.race([
+  Promise.all(['500', '600', 'italic 500', 'italic 600'].map(f => document.fonts.load(`${f} 40px "Cormorant Garamond"`))).then(() => { signFontReady = true; }),
+  new Promise(ok => setTimeout(ok, 3000))
+]).catch(() => {});
 function welcomeSign(tint) {
   const g = new THREE.Group();
   const legGeo = new THREE.CylinderGeometry(0.016, 0.02, 1.7, 8);
@@ -1259,11 +1264,45 @@ function floralAisleArch(tint) {
   return g;
 }
 
+// Soft fabric for the long side walls: a sheer pleated panel, two tied-back curtains in the piece's
+// colour, and a flower garland along the top. Stands with its back to the wall (3 m wide, 5.2 m high).
+function wallDrape(tint) {
+  const g = new THREE.Group();
+  const W = 3, H = 5.2;
+  const sheer = new THREE.PlaneGeometry(W, H, 72, 1), p = sheer.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, 0.05 + Math.sin(p.getX(i) * 26) * 0.03);
+  sheer.computeVertexNormals();
+  add(g, sheer, P({ color: 0xf6f0e4, roughness: 0.9, side: THREE.DoubleSide }), 0, H / 2, 0).castShadow = false;
+  const cloth = tinted(tint, { roughness: 0.8, sheen: 0.6, side: THREE.DoubleSide });
+  const tie = 2.0;
+  for (const s of [-1, 1]) {
+    const geo = new THREE.PlaneGeometry(1, H, 24, 10), q = geo.attributes.position;
+    for (let i = 0; i < q.count; i++) {
+      const u = q.getX(i) + 0.5, y = q.getY(i) + H / 2;          // u: 0 at the outer edge … 1 towards the middle
+      const k = y > tie ? Math.pow((y - tie) / (H - tie), 1.6) : 0.12 * (1 - y / tie);
+      const w = 0.3 + k * (W / 2 - 0.3);
+      q.setXYZ(i, s * (W / 2 - u * w), y, 0.13 + Math.sin(u * 34) * 0.035);
+    }
+    geo.computeVertexNormals();
+    add(g, geo, cloth).castShadow = false;
+    add(g, new THREE.TorusGeometry(0.17, 0.025, 8, 20), GMAT.brass, s * (W / 2 - 0.15), tie, 0.13, Math.PI / 2).scale.set(1, 0.6, 1);
+  }
+  add(g, new THREE.CylinderGeometry(0.03, 0.03, W + 0.2, 12), GMAT.brass, 0, H, 0.1, 0, 0, Math.PI / 2);
+  // garland: two swags that meet in the middle, fuller at the corners
+  const swag = [], knots = [V3(-W / 2, H, 0.2), V3(0, H, 0.2), V3(W / 2, H, 0.2)];
+  for (let i = 0; i <= 20; i++) { const t = i / 20; swag.push(V3((t - 0.5) * W, H - Math.abs(Math.sin(t * Math.PI * 2)) * 0.5, 0.22)); }
+  gardenCluster(g, { shape: 'ball', centers: swag, radius: 0.12, count: 230, size: 0.066, mat: BLOOM.blush, seed: 181, low: true, shadows: false });
+  gardenCluster(g, { shape: 'ball', centers: knots, radius: 0.25, count: 130, size: 0.075, mat: BLOOM.pink, seed: 182, low: true, shadows: false });
+  gardenCluster(g, { shape: 'ball', centers: [V3(-W / 2 + 0.15, tie, 0.2), V3(W / 2 - 0.15, tie, 0.2)], radius: 0.15, count: 60, size: 0.06, mat: BLOOM.blush, seed: 183, low: true, shadows: false });
+  wisteria(g, [[-W / 2, H - 0.2, 0.22], [-W / 2 + 0.14, H - 0.2, 0.22], [0, H - 0.2, 0.22], [W / 2 - 0.14, H - 0.2, 0.22], [W / 2, H - 0.2, 0.22]], 0.8, 184, 150);
+  return g;
+}
+
 // Grand arch across the walkway: flowers from the floor, over the top and back down, with a bed of blooms round each foot.
 // 4.2 m wide inside the frame, so the whole 3 m aisle stays clear to walk through.
 function flowerGate(tint) {
   const g = new THREE.Group();
-  const R = 2.1, post = 1.7;
+  const R = 2.1, post = 2.1;
   const pts = [V3(-R, 0, 0), V3(-R, post, 0)];
   for (let i = 1; i < 24; i++) { const a = Math.PI - (i / 24) * Math.PI; pts.push(V3(Math.cos(a) * R, post + Math.sin(a) * R, 0)); }
   pts.push(V3(R, post, 0), V3(R, 0, 0));
@@ -1274,7 +1313,7 @@ function flowerGate(tint) {
   // the garland: thick all the way round, a little fuller at the top
   const along = [];
   for (let i = 0; i <= 46; i++) along.push(path.getPointAt(i / 46));
-  gardenCluster(g, { shape: 'ball', centers: along, radius: 0.17, count: 900, size: 0.062, mat: main, seed: 171 });
+  gardenCluster(g, { shape: 'ball', centers: along, radius: 0.17, count: 820, size: 0.062, mat: main, seed: 171 });
   const crown = [];
   for (let i = 0; i < 9; i++) { const a = 0.8 + (i / 8) * 1.54; crown.push(V3(Math.cos(a) * R, post + Math.sin(a) * R + 0.06, 0)); }
   gardenCluster(g, { shape: 'ball', centers: crown, radius: 0.24, count: 260, size: 0.07, mat: BLOOM.pink, seed: 172 });
@@ -1755,13 +1794,13 @@ function snackCart(tint) {
 function festoonLights() {
   const g = new THREE.Group();
   const W = 14, top = 1.0, per = 29, rows = [-2.4, 0, 2.4];
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 10, 8), GMAT.bulb, rows.length * per);
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 6, 4), GMAT.bulb, rows.length * per);
   bulbs.userData.keep = true;
   let k = 0;
   for (const z of rows) {
     const at = t => V3((t - 0.5) * W, top - 0.05 - Math.abs(Math.sin(t * Math.PI * 2)) * 0.7, z);
     const pts = []; for (let i = 0; i <= 48; i++) pts.push(at(i / 48));
-    add(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 96, 0.008, 5), MAT.blackMatte).castShadow = false;
+    add(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.008, 3), MAT.blackMatte).castShadow = false;
     for (const t of [0, 0.5, 1]) add(g, new THREE.CylinderGeometry(0.006, 0.006, 0.08, 5), MAT.cord, (t - 0.5) * W, top - 0.02, z).castShadow = false;
     for (let i = 0; i < per; i++) { const p = at((i + 0.5) / per); bulbs.setMatrixAt(k++, _m.makeTranslation(p.x, p.y - 0.07, p.z)); }
   }
@@ -2032,7 +2071,8 @@ export const CATALOG = [
   { id: 'floralSwing', name: 'Floral photo swing', cat: 'garden', also: 'decor', kind: 'craft', h: 2.95, tint: '#f2c4cc', build: t => floralSwing(t) },
   { id: 'floralCloud', name: 'Hanging flower cloud', cat: 'garden', also: 'flowers', kind: 'craft', h: 2.4, hang: true, tint: '#f2c4cc', build: t => floralCloud(t) },
   { id: 'aisleArch', name: 'Flower tunnel arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 3.4, walkThrough: true, tint: '#f2c4cc', build: t => floralAisleArch(t) },
-  { id: 'flowerGate', name: 'Walkway flower arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 4.1, walkThrough: true, tint: '#f2c4cc', build: t => flowerGate(t) },
+  { id: 'flowerGate', name: 'Walkway flower arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 4.5, walkThrough: true, tint: '#f2c4cc', build: t => flowerGate(t) },
+  { id: 'wallDrape', name: 'Wall curtain with flowers', cat: 'garden', also: 'decor', kind: 'craft', h: 5.3, noStack: true, tint: '#a9b598', build: t => wallDrape(t) },
   { id: 'aisleBed', name: 'Aisle flower bed (4 m)', cat: 'garden', also: 'flowers', kind: 'craft', h: 0.5, tint: '#f2c4cc', noStack: true, build: t => aisleBed(t) },
   { id: 'stairFlowers', name: 'Stair flower cascade', cat: 'garden', also: 'flowers', kind: 'craft', h: 1.4, tint: '#f3d9d3', noStack: true, build: t => stairFlowers(t) },
   { id: 'buffet', name: 'Buffet table', cat: 'garden', also: 'tables', kind: 'craft', h: 1.35, tint: '#f3ecdf', build: t => buffetTable(t) },
@@ -2086,6 +2126,7 @@ function cloneContent(template) {
 
 // Build or load the 3D content for a catalogue entry (returns a Promise<Group>)
 export async function createContent(def, tint, lite = false) {
+  if (LETTERED.has(def.id) && !signFontReady) await signFont;
   if (def.kind === 'craft') return cloneContent(craftTemplate(def, tint || def.tint, lite));
   if (def.kind === 'ph') return fitModel(await loadPolyHaven(def.id), def.h);
   if (def.kind === 'glb') {
