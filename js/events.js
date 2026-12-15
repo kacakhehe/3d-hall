@@ -15,7 +15,8 @@ const TURN_BACK = Math.PI;        // faces the stage
 export const EVENTS = [
   {
     id: 'englishGarden',
-    link: 'garden',           // direct link: …/3d-hall/?event=garden
+    link: 'garden',           // older direct link (…/?event=garden) still works; the plain address opens it too
+    layout: '2026-12-16',     // change this when the layout changes: older saved designs are then replaced by the new one
     name: 'English Garden wedding',
     blurb: '63 × 18 m · couple’s table in the middle · one long table each side (50 + 50 seats) · food and drinks · standing area · photo corner',
     hall: { length: 63, width: 18 },   // the real hall (the ceiling height you set is kept)
