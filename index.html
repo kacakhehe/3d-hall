@@ -10,7 +10,7 @@
     // Fresh-version check: browsers may keep an old copy of this page for ~10 minutes after an update.
     // If version.json says a newer build is live, reload once with a fresh address (keeps any link settings).
     (function () {
-      var BUILD = '20261215l';
+      var BUILD = '20261216a';
       fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
         if (!j.v || j.v === BUILD) return;
         var u = new URL(location.href);
@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/app.css?v=20261215l" />
+  <link rel="stylesheet" href="css/app.css?v=20261216a" />
 </head>
 <body>
   <!-- Loading screen -->
@@ -54,6 +54,10 @@
       <button class="icon-btn glass" id="walkBtn" aria-label="Walk around inside the hall">
         <svg class="ic" viewBox="0 0 24 24"><path d="M8 3c1.7 0 3 1.8 3 4.5S9.7 12 8 12 5 10.2 5 7.5 6.3 3 8 3z"/><path d="M6 14h4v2.5a2 2 0 0 1-4 0z"/><path d="M16 8c1.7 0 3 1.8 3 4.5S17.7 17 16 17s-3-1.8-3-4.5S14.3 8 16 8z"/><path d="M14 19h4v.5a2 2 0 0 1-4 0z"/></svg>
         <span class="lbl" id="walkLbl">Walk</span>
+      </button>
+      <button class="icon-btn glass" id="flyBtn" aria-label="Fly around the hall like a drone">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M21 3L3 10.5l7 3.5 3.5 7z"/><path d="M10 14l4.5-4.5"/></svg>
+        <span class="lbl" id="flyLbl">Fly</span>
       </button>
       <button class="icon-btn glass" id="tourBtn" aria-label="Play a slow tour of the hall">
         <svg class="ic" viewBox="0 0 24 24" id="tourIcon"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></svg>
@@ -94,16 +98,16 @@
       <div id="gardenViews" hidden>
         <h3 class="group-title">Your garden event</h3>
         <div class="view-grid">
-          <button class="view-card" data-view="coupleView"><span class="view-ic">♡</span><b>Couple's view</b><small>From the head table</small></button>
-          <button class="view-card" data-view="family"><span class="view-ic">❦</span><b>Family feast</b><small>60 seats</small></button>
-          <button class="view-card" data-view="friends"><span class="view-ic">❀</span><b>Friends' feast</b><small>60 seats</small></button>
-          <button class="view-card" data-view="ootd"><span class="view-ic">✦</span><b>OOTD spot</b><small>Front right</small></button>
-          <button class="view-card" data-view="mingle"><span class="view-ic">♪</span><b>Standing tables</b><small>Mingle & bar</small></button>
-          <button class="view-card" data-view="cake"><span class="view-ic">◈</span><b>Cake table</b><small>End of the mingle</small></button>
-          <button class="view-card" data-view="tunnel"><span class="view-ic">⌒</span><b>Flower tunnel</b><small>The walk-in</small></button>
-          <button class="view-card" data-view="photo"><span class="view-ic">✿</span><b>Photo wall</b><small>Swing, lounge, OOTD</small></button>
-          <button class="view-card" data-view="booth"><span class="view-ic">▣</span><b>Photobooth</b><small>& wishing tree</small></button>
-          <button class="view-card" data-view="checkin"><span class="view-ic">✎</span><b>Check-in</b><small>By the doors</small></button>
+          <button class="view-card" data-view="coupleView"><span class="view-ic">♡</span><b>Couple's view</b><small>What they see</small></button>
+          <button class="view-card" data-view="couple"><span class="view-ic">♛</span><b>Bride & groom</b><small>Stage behind them</small></button>
+          <button class="view-card" data-view="family"><span class="view-ic">❦</span><b>Family table</b><small>Right · 50 seats</small></button>
+          <button class="view-card" data-view="friends"><span class="view-ic">❀</span><b>Friends' table</b><small>Left · 50 seats</small></button>
+          <button class="view-card" data-view="food"><span class="view-ic">◈</span><b>Food & drinks</b><small>Beside the tables</small></button>
+          <button class="view-card" data-view="mingle"><span class="view-ic">♪</span><b>Standing area</b><small>Snacks & drinks</small></button>
+          <button class="view-card" data-view="booth"><span class="view-ic">▣</span><b>Photobooth</b><small>Back left</small></button>
+          <button class="view-card" data-view="photo"><span class="view-ic">✿</span><b>Photo wall</b><small>Swing & lounge</small></button>
+          <button class="view-card" data-view="guestBooks"><span class="view-ic">❏</span><b>Polaroid book</b><small>Snap, stick, sign</small></button>
+          <button class="view-card" data-view="phone"><span class="view-ic">☏</span><b>Phone guest book</b><small>Leave a message</small></button>
         </div>
       </div>
       <p class="hint-line">Tip: drag to look around, pinch or scroll to zoom.</p>
@@ -217,7 +221,12 @@
   <div id="walk-hud">
     <div class="crosshair"></div>
     <div class="joystick glass" id="joystickZone"><div class="joy-knob" id="joystickKnob"></div></div>
+    <div class="fly-spots" id="flySpots"></div>
     <div class="walk-right">
+      <div class="fly-lift">
+        <button class="round-btn glass" id="flyUpBtn" aria-label="Hold to fly up"><svg class="ic" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+        <button class="round-btn glass" id="flyDownBtn" aria-label="Hold to fly down"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
+      </div>
       <button class="pill-btn glass" id="nextSpotBtn">Next spot</button>
       <button class="pill-btn glass" id="sprintBtn">Walk faster</button>
       <button class="pill-btn glass" id="stageStepBtn">Go to stage</button>
@@ -255,6 +264,6 @@
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=20261215l"></script>
+  <script type="module" src="js/app.js?v=20261216a"></script>
 </body>
 </html>

@@ -19,8 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, thumbUrl,
   loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261215l';
-import { EVENTS, gardenPlan } from './events.js?v=20261215l';
+} from './catalog.js?v=20261216a';
+import { EVENTS, gardenPlan } from './events.js?v=20261216a';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -83,9 +83,9 @@ toggleState.cutaway = false;
 let carpetColour = S.carpet || CARPETS[0][1];
 let curtainColour = S.curtain || CURTAINS[0][1];
 let currentMood = S.mood || 'ceremony';
-// Hall style: 'classic' (gold Malay pelamin, cream aisle) or 'garden' (English garden: chocolate aisle, no pelamin)
+// Hall style: 'classic' (gold Malay pelamin, cream aisle) or 'garden' (English garden: ivory aisle, no pelamin)
 let hallStyle = S.style === 'garden' ? 'garden' : 'classic';
-const RUNNER_COLOURS = { classic: 0xe3cda8, garden: 0x4a2e24 };
+const RUNNER_COLOURS = { classic: 0xe3cda8, garden: 0xdccfb8 };
 let quality = S.quality || (coarsePointer ? 'smooth' : 'high');
 
 let tried = new Set();
@@ -821,6 +821,8 @@ let walkMode = false;
 let fpYaw = 0, fpPitch = 0, fpSprint = false, joyX = 0, joyY = 0;
 const walkVel = new THREE.Vector3();
 let spotIndex = -1;
+// Fly mode shares the walk controls (joystick, look, keys); see section 8c
+let flyMode = false, flyRoll = 0, flyLift = 0, flyPath = null;
 
 // Is this floor spot taken by a piece? (tables, walls, booths… you walk around them, not through)
 const _inv = new THREE.Matrix4();
@@ -865,6 +867,7 @@ function nextSpot() {
 let lookId = null, lastLX = 0, lastLY = 0;
 
 function setWalkMode(on) {
+  if (flyMode) endFly();
   if (on && planMode) setPlanMode(false);
   walkMode = on;
   wideLens = on; fitLens();
@@ -896,7 +899,7 @@ function setWalkMode(on) {
     controls.update();
   }
 }
-function applyFP() { camera.quaternion.setFromEuler(new THREE.Euler(fpPitch, fpYaw, 0, 'YXZ')); }
+function applyFP() { camera.quaternion.setFromEuler(new THREE.Euler(fpPitch, fpYaw, flyMode ? flyRoll : 0, 'YXZ')); }
 
 function getFloorHeightAt(x, z) {
   const SL = HALL.stageLength, SH = HALL.stageHeight, SD = HALL.stairDepth;
@@ -910,7 +913,7 @@ function getFloorHeightAt(x, z) {
 }
 
 const joyZone = $('joystickZone'), joyKnob = $('joystickKnob');
-let joyId = null;
+let joyId = null, lookTap = null;
 function updateJoy(cx, cy) {
   const r = joyZone.getBoundingClientRect();
   const max = r.width * 0.34;
@@ -929,6 +932,7 @@ joyZone.addEventListener('pointercancel', resetJoy);
 renderer.domElement.addEventListener('pointerdown', e => {
   if (!walkMode || document.pointerLockElement === renderer.domElement) return;
   lookId = e.pointerId; lastLX = e.clientX; lastLY = e.clientY;
+  lookTap = { x: e.clientX, y: e.clientY, t: performance.now() };
 });
 addEventListener('pointermove', e => {
   if (!walkMode) return;
@@ -939,18 +943,28 @@ addEventListener('pointermove', e => {
   } else if (e.pointerId === lookId) {
     fpYaw -= (e.clientX - lastLX) * 0.0042;
     fpPitch = THREE.MathUtils.clamp(fpPitch - (e.clientY - lastLY) * 0.0042, -1.25, 1.25);
+    if (flyPath && Math.hypot(e.clientX - lookTap.x, e.clientY - lookTap.y) > 8) flyPath = null;   // you take over
     lastLX = e.clientX; lastLY = e.clientY;
     applyFP();
   }
 });
-addEventListener('pointerup', e => { if (e.pointerId === lookId) lookId = null; });
+addEventListener('pointerup', e => {
+  if (e.pointerId !== lookId) return;
+  lookId = null;
+  // Fly mode: a quick tap flies you to that spot
+  if (flyMode && lookTap && performance.now() - lookTap.t < 300 && Math.hypot(e.clientX - lookTap.x, e.clientY - lookTap.y) < 8) flyToPoint(e);
+});
+addEventListener('pointercancel', e => { if (e.pointerId === lookId) lookId = null; });
 $('lockMouseBtn').addEventListener('click', () => renderer.domElement.requestPointerLock?.());
 $('sprintBtn').addEventListener('click', () => {
   fpSprint = !fpSprint;
   $('sprintBtn').classList.toggle('on', fpSprint);
-  $('sprintBtn').textContent = fpSprint ? 'Walking faster' : 'Walk faster';
+  renderSpeedLabel();
   buzz();
 });
+function renderSpeedLabel() {
+  $('sprintBtn').textContent = flyMode ? (fpSprint ? 'Flying fast' : 'Fly faster') : (fpSprint ? 'Walking faster' : 'Walk faster');
+}
 $('nextSpotBtn').addEventListener('click', () => { buzz(); nextSpot(); });
 $('stageStepBtn').addEventListener('click', () => {
   camera.position.set(0, HALL.stageHeight + 1.68, Math.max(4.8, HALL.stageLength - 2.2));
@@ -962,6 +976,8 @@ const keys = {};
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   keys[e.code] = true;
+  if (e.code === 'KeyF' && !e.repeat && !e.metaKey && !e.ctrlKey) { setFlyMode(!flyMode); return; }
+  if (flyMode && e.code === 'Space') e.preventDefault();
   if (walkMode) return;
   if (selected && (e.code === 'Delete' || e.code === 'Backspace')) { e.preventDefault(); doAction('remove'); }
   if (selected && e.code === 'KeyR') doAction(e.shiftKey ? 'rotL' : 'rotR');
@@ -980,6 +996,147 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
+// =============================================================================
+// 8c. FLY MODE — glide through the hall like a small drone
+// -----------------------------------------------------------------------------
+// Joystick / W A S D flies where you look, hold Up / Down (or E / Q) for height,
+// tap anywhere to fly there, or tap an area name. Fly up through the roof to see
+// the whole hall; it lifts off by itself.
+// =============================================================================
+function setFlyMode(on) {
+  if (on === flyMode) return;
+  if (!on) { setWalkMode(false); return; }
+  // Take off from the current view, so nothing jumps
+  const from = camera.position.clone();
+  const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+  setWalkMode(true);
+  $('walkBtn').classList.remove('on');
+  $('walkLbl').textContent = 'Walk';
+  flyMode = true; flyRoll = 0; flyLift = 0;
+  camera.position.copy(from);
+  fpYaw = e.y; fpPitch = THREE.MathUtils.clamp(e.x, -1.25, 1.25);
+  applyFP();
+  $('flyBtn').classList.add('on');
+  $('flyLbl').textContent = 'Land';
+  $('walk-hud').classList.add('flying');
+  renderSpeedLabel();
+  renderFlySpots();
+  // First move: glide to the doors and look down the hall
+  flyAlong(new THREE.Vector3(0, Math.min(2.9, HALL.height - 0.8), HALL.length - 3), new THREE.Vector3(0, HALL.stageHeight + 0.6, HALL.stageLength));
+  toast('Flying: tap anywhere to fly there, drag to look');
+}
+function endFly() {
+  flyMode = false; flyPath = null; flyLift = 0; flyRoll = 0;
+  $('flyBtn').classList.remove('on');
+  $('flyLbl').textContent = 'Fly';
+  $('walk-hud').classList.remove('flying');
+  renderSpeedLabel();
+}
+function renderFlySpots() {
+  const box = $('flySpots');
+  box.innerHTML = '';
+  const spots = [...walkSpots(), { v: { pos: [HALL.width * 0.1, HALL.length * 0.62, HALL.length * 1.18], target: [0, 0, HALL.length * 0.54] }, label: 'From above' }];
+  for (const { v, label } of spots) {
+    const b = document.createElement('button');
+    b.className = 'chip glass';
+    b.textContent = label;
+    b.addEventListener('click', () => {
+      buzz();
+      box.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c === b));
+      flyAlong(new THREE.Vector3(...v.pos), new THREE.Vector3(...v.target));
+    });
+    box.appendChild(b);
+  }
+}
+// Smooth flight to a point, turning to face `look` on the way (look = null keeps the heading)
+function flyAlong(to, look = null) {
+  const from = camera.position.clone();
+  const path = { from, to, t: 0, yaw0: fpYaw, pitch0: fpPitch, yaw1: fpYaw, pitch1: fpPitch };
+  if (look) {
+    const d = look.clone().sub(to);
+    path.yaw1 = Math.atan2(-d.x, -d.z);
+    path.pitch1 = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -1.25, 1.25);
+  }
+  const turn = path.yaw1 - path.yaw0;
+  path.yaw1 = path.yaw0 + Math.atan2(Math.sin(turn), Math.cos(turn));          // shortest way round
+  const dist = from.distanceTo(to);
+  path.dur = reduceMotion ? 0.01 : THREE.MathUtils.clamp(dist / 7, 1.4, 5);
+  // Rise a little on longer hops to clear the tables, but stay under the ceiling
+  const room = HALL.height - 0.6 - Math.max(from.y, to.y);
+  path.arc = Math.max(from.y, to.y) > HALL.height ? 0 : THREE.MathUtils.clamp(Math.min(dist * 0.1, room), 0, 1.4);
+  walkVel.set(0, 0, 0);
+  flyPath = path;
+}
+function flyToPoint(e) {
+  const hit = pickSurface(e);
+  if (!hit) return;
+  const dir = hit.clone().sub(camera.position);
+  const dist = dir.length();
+  dir.normalize();
+  // Stop a little before the thing you tapped, at a comfortable height
+  const to = camera.position.clone().addScaledVector(dir, Math.max(0, dist - 2.2));
+  to.y = THREE.MathUtils.clamp(to.y, getFloorHeightAt(to.x, to.z) + 1.5, HALL.height - 0.6);
+  to.x = THREE.MathUtils.clamp(to.x, -HALL.width / 2 + 0.7, HALL.width / 2 - 0.7);
+  to.z = THREE.MathUtils.clamp(to.z, 0.9, HALL.length - 0.7);
+  buzz(8);
+  // Face what you tapped, but only tilt down a little so the hall stays in view
+  const flat = Math.hypot(hit.x - to.x, hit.z - to.z);
+  flyAlong(to, flat > 0.5 ? new THREE.Vector3(hit.x, Math.max(hit.y, to.y - flat * 0.25), hit.z) : null);
+}
+function pickSurface(e) {
+  const rc = new THREE.Raycaster();
+  const r = renderer.domElement.getBoundingClientRect();
+  rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  const things = [structureGroup, centerStairsGroup, sideStairsGroup, ...placed.filter(p => !p.userData.def.hang)].filter(g => g?.visible);
+  return rc.intersectObjects(things, true)[0]?.point || null;
+}
+function updateFly(dt, fwd, right, lift, fast) {
+  const cur = camera.position;
+  const moving = Math.hypot(fwd, right) > 0.02 || Math.abs(lift) > 0.02;
+  if (moving) flyPath = null;
+  if (flyPath) {
+    const p = flyPath;
+    p.t = Math.min(1, p.t + dt / p.dur);
+    const k = p.t * p.t * p.t * (p.t * (p.t * 6 - 15) + 10);                   // very soft start and landing
+    cur.lerpVectors(p.from, p.to, k);
+    cur.y += Math.sin(k * Math.PI) * p.arc;
+    if (lookId === null) { fpYaw = p.yaw0 + (p.yaw1 - p.yaw0) * k; fpPitch = p.pitch0 + (p.pitch1 - p.pitch0) * k; }
+    flyRoll += (0 - flyRoll) * Math.min(1, dt * 4);
+    applyFP();
+    if (p.t >= 1) flyPath = null;
+    return;
+  }
+  const len = Math.hypot(fwd, right);
+  if (len > 1) { fwd /= len; right /= len; }
+  const pace = (fast ? 9 : 3.6) * (cur.y > HALL.height ? 2 : 1);               // quicker when high above the hall
+  const cp = Math.cos(fpPitch);
+  const want = new THREE.Vector3(-Math.sin(fpYaw) * cp, Math.sin(fpPitch), -Math.cos(fpYaw) * cp).multiplyScalar(fwd * pace)
+    .addScaledVector(new THREE.Vector3(Math.cos(fpYaw), 0, -Math.sin(fpYaw)), right * pace);
+  want.y += lift * pace * 0.6;
+  walkVel.lerp(want, 1 - Math.exp(-dt * 2.6));                                 // glides on after you let go
+  cur.addScaledVector(walkVel, dt);
+  // Stay inside the walls; above the roof there is room to look from further out
+  const above = cur.y > HALL.height + 0.3;
+  const m = above ? -14 : 0.6;
+  const x = THREE.MathUtils.clamp(cur.x, -HALL.width / 2 + m, HALL.width / 2 - m);
+  const z = THREE.MathUtils.clamp(cur.z, m, HALL.length - m);
+  const outside = Math.abs(x) > HALL.width / 2 - 0.6 || z < 0.6 || z > HALL.length - 0.6;
+  const lowest = outside ? HALL.height + 0.6 : getFloorHeightAt(x, z) + 0.5;
+  const y = THREE.MathUtils.clamp(cur.y, lowest, Math.max(30, HALL.length * 0.8));
+  if (y !== cur.y) walkVel.y = 0;
+  cur.set(x, y, z);
+  // Lean gently into sideways movement
+  const roll = reduceMotion ? 0 : -right * 0.05;
+  flyRoll += (roll - flyRoll) * Math.min(1, dt * 4);
+  applyFP();
+}
+for (const [id, v] of [['flyUpBtn', 1], ['flyDownBtn', -1]]) {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); flyLift = v; b.classList.add('on'); buzz(6); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { flyLift = 0; b.classList.remove('on'); });
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
+
 function updateWalk(dt) {
   let fwd = 0, right = 0, yawD = 0, pitchD = 0;
   let sprint = fpSprint || keys.ShiftLeft || keys.ShiftRight;
@@ -994,6 +1151,19 @@ function updateWalk(dt) {
     right += dz(pad.axes[0] || 0); fwd -= dz(pad.axes[1] || 0);
     yawD -= dz(pad.axes[2] || 0) * 2.2 * dt; pitchD -= dz(pad.axes[3] || 0) * 1.6 * dt;
     if (pad.buttons[7]?.pressed || pad.buttons[0]?.pressed) sprint = true;
+  }
+  if (flyMode) {
+    let lift = flyLift;
+    if (keys.KeyE || keys.Space) lift += 1;
+    if (keys.KeyQ || keys.KeyC) lift -= 1;
+    for (const pad of (navigator.getGamepads ? navigator.getGamepads() : [])) {
+      if (pad?.buttons[5]?.pressed) lift += 1;
+      if (pad?.buttons[4]?.pressed) lift -= 1;
+    }
+    if (yawD || pitchD) flyPath = null;
+    fpYaw += yawD; fpPitch = THREE.MathUtils.clamp(fpPitch + pitchD, -1.25, 1.25);
+    updateFly(dt, fwd, right, THREE.MathUtils.clamp(lift, -1, 1), sprint);
+    return;
   }
   if (yawD || pitchD) { fpYaw += yawD; fpPitch = THREE.MathUtils.clamp(fpPitch + pitchD, -1.25, 1.25); applyFP(); }
   // Walking pace (1.6 m/s, a relaxed stroll) or faster (4.5 m/s); eases in and out instead of jerking
@@ -1073,14 +1243,14 @@ function buildPlanOverlay() {
   // Area names (English Garden layout), drawn on the floor plan
   if (hallStyle === 'garden' && placed.length) {
     const P = gardenPlan(HALL);
-    const fz = P.feastZ - P.TABLE / 2, ez = P.feastZ + 2.5 * P.TABLE;
+    const dine = (P.frontZ + P.backZ) / 2 + 1, stand = (P.standFrom + P.standTo) / 2;
     const areas = [
-      ['Stage', 0, SL * 0.5], ['Couple', -P.mid, P.coupleZ],
-      ['Family feast', -P.mid, (fz + ez) / 2], ['Friends\' feast', -P.mid, P.friendsZ + (P.friendsTables - 1) * P.TABLE / 2],
-      ['OOTD', P.wall - 1.6, P.ootdZ], ['Standing tables', P.mid, (P.standFrom + P.standTo) / 2], ['Cake', P.mid, P.cakeZ],
-      ['Wishing tree', -P.wall + 1.8, P.wishZ], ['Photobooth', -P.wall + 2, P.boothZ], ['Check-in', -P.half - 3.4, P.checkZ],
-      ['Photo wall', P.wall - 1.8, P.photoZ], ['Swing & lounge', P.mid, P.loungeZ + 1], ['OOTD', P.wall - 1.6, P.ootd2Z],
-      ['Aisle', 0, (P.z0 + P.gateZ) / 2], ['Entrance', 0, L - 1.2]
+      ['Stage', 0, SL * 0.5], ['Bride & groom', 0, P.coupleZ],
+      ['Family table', P.side, dine], ['Friends\' table', -P.side, dine],
+      ['Food & drinks', P.wall - 1.6, P.food[0] + 1.5], ['Food & drinks', -P.wall + 1.6, P.food[0] + 1.5],
+      ['Standing area', 0, stand], ['Snacks', P.wall - 1.4, P.cartZ], ['Snacks', -P.wall + 1.4, P.cartZ],
+      ['Photobooth', -P.wall + 1.8, P.boothZ], ['OOTD', -P.wall + 1.2, P.ootdZ], ['Check-in', -3.6, P.checkZ + 1.6],
+      ['Photo wall', P.wall - 1.5, P.photoZ], ['Swing', P.wall - 1.2, P.swingZ], ['Guest books', 0, P.bookZ + 1.2]
     ];
     for (const [name, x, z] of areas) {
       if (z > L || Math.abs(x) > W / 2) continue;
@@ -1161,19 +1331,19 @@ function preset(name) {
 function gardenViews() {
   // Quick views for each zone of the English Garden layout (positions come from events.js)
   const P = gardenPlan(HALL);
-  const { L, z0, half, wall, mid } = P;
+  const { L, half, wall, side } = P;
   const v = (pos, target) => ({ pos, target, cut: false });
   return {
-    coupleView: v([-mid, 1.25, P.coupleZ - 0.85], [-mid, 0.95, P.coupleZ + 9]),            // seated at the head table
-    family: v([-half - 0.5, 1.7, P.dividerZ + 1], [-mid, 0.9, P.coupleZ]),
-    friends: v([-half - 0.5, 1.7, P.friendsZ - 3.2], [-mid, 0.9, P.friendsZ + 2 * P.TABLE + 2]),
-    ootd: v([wall - 6.2, 1.65, P.ootdZ + 1.2], [wall - 0.5, 1.6, P.ootdZ]),
-    mingle: v([half + 0.6, 1.7, P.standTo + 1.5], [mid, 1.0, P.standFrom - 2]),
-    cake: v([half + 0.6, 1.6, P.cakeZ + 4.5], [mid, 1.0, P.cakeZ]),
-    tunnel: v([0, 1.65, L - 8.5], [0, 2.1, z0 + 10]),
-    photo: v([half + 1.6, 1.7, P.photoZ - 5], [wall - 0.5, 1.4, P.ootd2Z]),
-    booth: v([-half - 1.2, 1.65, P.boothZ + 1.2], [-wall + 0.5, 1.3, P.boothZ - 0.6]),
-    checkin: v([-half - 2.6, 1.65, L - 1.6], [-half - 3.4, 1.0, P.checkZ])
+    coupleView: v([0, 1.45, P.coupleZ - 0.75], [0, 0.9, P.coupleZ + 12]),                 // what the couple sees
+    couple: v([0, 1.75, P.coupleZ + 7], [0, 1.5, P.coupleZ - 1.5]),
+    family: v([side - 1.8, 1.9, P.dineEnd + 1.5], [side, 0.9, P.frontZ]),
+    friends: v([-side + 1.8, 1.9, P.dineEnd + 1.5], [-side, 0.9, P.frontZ]),
+    food: v([wall - 1.9, 1.7, P.drinks[0] + 4.4], [wall - 1, 0.95, P.food[0] - 1]),
+    mingle: v([0, 1.7, P.standTo + 3.2], [2.2, 1.2, P.standFrom - 3]),
+    booth: v([-2.2, 1.65, P.boothZ - 1.2], [-wall + 1, 1.4, P.boothZ + 0.2]),
+    guestBooks: v([-3.35, 1.5, P.bookZ + 1.35], [-3.4, 0.85, P.bookZ]),
+    phone: v([4.3, 1.5, P.phoneZ + 1.35], [4.3, 0.85, P.phoneZ]),
+    photo: v([1.2, 1.7, P.phoneZ + 1.8], [wall - 0.5, 1.3, P.photoZ + 1.2])
   };
 }
 // ---- Fly-through: a smooth camera flight through each area, at a little above head height ----
@@ -1182,21 +1352,19 @@ function tourStops() {
   const W = HALL.width, L = HALL.length, SL = HALL.stageLength, SH = HALL.stageHeight, H = HALL.height;
   if (hallStyle === 'garden' && placed.length) {
     const P = gardenPlan(HALL);
-    const { z0, half, wall, mid } = P;
+    const { half, wall, side } = P;
     return [
-      ['Welcome', [0, 2.3, L - 1.2], [0, 1.8, L - 12]],
-      ['Flower tunnel', [0, 1.9, (P.tunnelFrom + L) / 2], [0, 1.7, P.tunnelFrom - 4]],
-      ['Into the hall', [0, 2.1, P.tunnelFrom - 2], [0, SH + 1.4, SL * 0.5]],
-      ['Family feast', [-half - 0.3, 3.0, P.dividerZ], [-mid, 0.8, P.feastZ]],
-      ['Couple’s table', [-mid + 1.8, 2.0, P.coupleZ + 4.5], [-mid, 1.0, P.coupleZ]],
-      ['Stage', [0, 2.3, z0 + 3], [0, SH + 1.6, SL * 0.3]],
-      ['OOTD spot', [wall - 4.6, 1.9, P.ootdZ + 3.2], [wall - 0.5, 1.5, P.ootdZ]],
-      ['Standing tables', [half + 0.4, 2.6, P.standFrom - 1], [mid, 1.0, P.standTo]],
-      ['Cake table', [half + 0.4, 1.9, P.cakeZ - 3.5], [mid, 1.1, P.cakeZ]],
-      ['Photo wall & swing', [half + 0.5, 2.0, P.photoZ - 2], [wall - 0.5, 1.5, P.swingZ]],
-      ['Photobooth', [-half - 0.4, 2.0, P.boothZ - 4.5], [-wall + 0.8, 1.3, P.boothZ]],
-      ['Check-in', [-half + 0.2, 2.0, L - 1.6], [-half - 3.4, 1.0, P.checkZ]],
-      ['The whole hall', [W * 0.3, H - 0.7, L - 1.5], [0, 0.6, L * 0.42]]
+      ['Welcome', [0, 2.2, L - 1.4], [0, 1.6, L - 14]],
+      ['Standing area', [0, 2.6, P.standTo + 1], [0, 1.2, P.standFrom - 8]],
+      ['Family table', [half - 0.4, 2.3, P.backZ + 2], [side, 0.9, P.frontZ + 2]],
+      ['Food & drinks', [side + 1.5, 2.3, P.gapZ], [wall - 0.8, 1.0, P.food[0]]],
+      ['Bride & groom', [0.8, 2.0, P.coupleZ + 4.6], [0, 1.1, P.coupleZ]],
+      ['Stage', [2.2, 3.0, P.coupleZ + 0.5], [0, SH + 1.5, SL * 0.3]],
+      ['Friends’ table', [-side + 1.4, 2.8, P.frontZ - 2.5], [-side, 0.9, P.backZ]],
+      ['Sweet treats', [-2.2, 2.1, P.standFrom + 0.5], [-wall + 0.9, 1.2, P.cartZ]],
+      ['Photobooth', [-2.4, 2.0, P.boothZ - 1.4], [-wall + 1, 1.4, P.boothZ]],
+      ['Photo wall & swing', [1.4, 2.0, P.phoneZ + 1], [wall - 0.5, 1.4, P.photoZ + 1.5]],
+      ['The whole hall', [0, H - 0.8, L - 1.5], [0, 0.6, L * 0.4]]
     ];
   }
   return [
@@ -1860,7 +2028,8 @@ document.querySelectorAll('#qualitySeg button').forEach(b => b.addEventListener(
 }));
 
 // ---- Top buttons ----
-$('walkBtn').addEventListener('click', () => { buzz(); setWalkMode(!walkMode); });
+$('walkBtn').addEventListener('click', () => { buzz(); setWalkMode(flyMode || !walkMode); });
+$('flyBtn').addEventListener('click', () => { buzz(); setFlyMode(!flyMode); });
 $('planBtn').addEventListener('click', () => { buzz(); setPlanMode(!planMode); });
 $('tourBtn').addEventListener('click', () => {
   buzz();
