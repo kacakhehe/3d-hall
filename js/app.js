@@ -19,8 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, thumbUrl,
   loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261216a';
-import { EVENTS, gardenPlan } from './events.js?v=20261216a';
+} from './catalog.js?v=20261216b';
+import { EVENTS, gardenPlan } from './events.js?v=20261216b';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,6 +34,8 @@ const buzz = (ms = 10) => { try { if (navigator.userActivation?.isActive) naviga
 const SAVE_KEY = 'hall3d.save.v1';
 const TRIED_KEY = 'hall3d.tried.v1';
 const COACH_KEY = 'hall3d.coach.v1';
+const SEEN_KEY = 'hall3d.layoutSeen.v1';       // the ready-made layout this visitor already has
+const BEFORE_KEY = 'hall3d.before.v1';         // quiet safety copy of an older design that the current layout replaced
 const DEFAULT_HALL = { length: 63, width: 18, height: 8, stageLength: 10, stageHeight: 1.2 };
 const LIMITS = {
   length: [25, 150, 1], width: [12, 40, 1], height: [4.5, 14, 0.5], stageLength: [4, 20, 0.5], stageHeight: [0.5, 2.4, 0.1]
@@ -869,6 +871,7 @@ let lookId = null, lastLX = 0, lastLY = 0;
 function setWalkMode(on) {
   if (flyMode) endFly();
   if (on && planMode) setPlanMode(false);
+  if (on) setEditMode(false);
   walkMode = on;
   wideLens = on; fitLens();
   walkVel.set(0, 0, 0);
@@ -991,7 +994,7 @@ addEventListener('keydown', e => {
     clampToHall(st); settleY(selected); applyState(selected); updateSelectionVisual(); scheduleSave();
   }
   if (e.code === 'KeyP') setPlanMode(!planMode);
-  if (e.code === 'Escape') { deselect(); closeSheet(); }
+  if (e.code === 'Escape') { if (selected) deselect(); else setEditMode(false); closeSheet(); }
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -1300,7 +1303,7 @@ function setPlanMode(on) {
     const p = planCamera();
     animState = { sp: camera.position.clone(), ep: new THREE.Vector3(...p.pos), st: controls.target.clone(), et: new THREE.Vector3(...p.target), t: reduceMotion ? 0.999 : 0 };
     toggleState.cutaway = true; applyToggles(); syncToggleChips();
-    toast('Plan view: drag pieces to arrange them · they snap to 25 cm');
+    toast(editMode ? 'Plan view: tap a piece, then drag it' : 'Plan view: tap Edit to move pieces');
   } else {
     planGroup.visible = false;
     updatePlanLabels();
@@ -1440,6 +1443,31 @@ function flyTo(name) {
 }
 controls.addEventListener('start', () => { stopTour(); animState = null; });
 
+// Standing inside the hall, a drag turns you around on the spot (a small circle just ahead)
+// instead of swinging the camera out through the walls. Zooming out is still free.
+let stayInside = false;
+const touching = new Set();
+container.addEventListener('pointerdown', e => {
+  touching.add(e.pointerId);
+  const c = camera.position;
+  const inside = Math.abs(c.x) < HALL.width / 2 && c.z > 0 && c.z < HALL.length && c.y < HALL.height;
+  stayInside = inside && touching.size === 1 && !walkMode && !planMode;
+  if (stayInside) {
+    const ahead = controls.target.clone().sub(c);
+    if (ahead.length() > 3) controls.target.copy(c).add(ahead.setLength(3));
+  }
+}, { capture: true });
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => touching.delete(e.pointerId));
+container.addEventListener('wheel', () => { stayInside = false; }, { capture: true, passive: true });
+function keepCameraInside() {
+  if (!stayInside || animState || touring) return;
+  const c = camera.position, before = c.clone();
+  c.x = THREE.MathUtils.clamp(c.x, -HALL.width / 2 + 0.7, HALL.width / 2 - 0.7);
+  c.z = THREE.MathUtils.clamp(c.z, 0.7, HALL.length - 0.7);
+  c.y = THREE.MathUtils.clamp(c.y, getFloorHeightAt(c.x, c.z) + 0.6, HALL.height - 0.4);
+  controls.target.add(c.clone().sub(before));      // slide along the wall, keep looking the same way
+}
+
 // =============================================================================
 // 10. DECORATE — placing, moving and editing pieces
 // =============================================================================
@@ -1576,17 +1604,33 @@ function loadItems(items) {
   }
 }
 
+// Put back a whole saved design: hall size, colours, style and pieces
+function restoreDesign(d) {
+  Object.assign(HALL, d.hall);
+  Object.assign(toggleState, d.toggles);
+  hallStyle = d.style === 'garden' ? 'garden' : 'classic';
+  carpetColour = d.carpet; carpetMat.color.set(carpetColour);
+  curtainColour = d.curtain;
+  for (const w of [...placed]) removePiece(w);
+  renderDims(); rebuildHall();
+  setLightingMood(d.mood, true);
+  renderHallColours(); renderStyleSeg(); syncToggleChips();
+  loadItems(d.items);
+}
+
 // ---- Undo history ----
 const undoStack = [];
-function pushHistory() {
-  undoStack.push(JSON.stringify(snapshotItems()));
+// `whole` also remembers the hall size, colours and style (used when a ready-made event replaces everything)
+function pushHistory(whole = false) {
+  undoStack.push(JSON.stringify(whole ? buildSave() : snapshotItems()));
   if (undoStack.length > 40) undoStack.shift();
   $('undoBtn').disabled = false;
 }
 function undo() {
   if (!undoStack.length) { toast('Nothing to undo'); return; }
   deselect();
-  loadItems(JSON.parse(undoStack.pop()));
+  const back = JSON.parse(undoStack.pop());
+  if (Array.isArray(back)) loadItems(back); else restoreDesign(back);
   $('undoBtn').disabled = !undoStack.length;
   scheduleSave();
   buzz();
@@ -1624,6 +1668,7 @@ function addPiece(def) {
   // face the guests: pieces on the stage look toward the entrance, others toward the camera
   st.r = Math.atan2(camera.position.x - st.x, camera.position.z - st.z);
   st.r = Math.round(st.r / (Math.PI / 4)) * (Math.PI / 4);
+  setEditMode(true);
   const w = spawn(def, st);
   settleY(w); applyState(w);
   w.userData.ready.then(() => { if (!def.hang) { settleY(w); applyState(w); } if (selected === w) updateSelectionVisual(); scheduleSave(); });
@@ -1633,6 +1678,21 @@ function addPiece(def) {
   buzz(12);
   toast(`${def.name} added`);
 }
+
+// ---- Edit mode: pieces are locked while viewing, so nothing moves by accident ----
+let editMode = false, editHintShown = false;
+function setEditMode(on) {
+  if (on === editMode) return;
+  if (on && walkMode) setWalkMode(false);
+  if (on) { if (touring) $('tourBtn').click(); closeSheet(); $('coach').hidden = true; }
+  editMode = on;
+  document.body.classList.toggle('edit-mode', on);
+  if (!on) { drag = null; deselect(); controls.enabled = !walkMode; }
+  if (planMode) updatePlanLabels();
+}
+$('editBtn').addEventListener('click', () => { buzz(); setEditMode(true); });
+$('editDone').addEventListener('click', () => { buzz(); setEditMode(false); toast('Done. Everything is locked in place'); });
+$('editUndo').addEventListener('click', undo);
 
 // ---- Selecting ----
 function select(w) {
@@ -1746,7 +1806,7 @@ function renderSelColours() {
   }
 }
 
-// ---- Pointer: tap to select, drag to move (orbit mode) ----
+// ---- Pointer (Edit mode only): tap a piece to select it, then drag it to move it ----
 const pointer = new THREE.Vector2();
 const pickRay = new THREE.Raycaster();
 let drag = null;
@@ -1768,13 +1828,14 @@ function pickPiece(e) {
 container.addEventListener('pointerdown', e => {
   if (e.button > 0) return;
   down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, hit: false };
-  if (walkMode || drag) return;
+  if (walkMode || drag || !editMode) return;
   const hit = pickPiece(e);
   if (!hit) return;
+  down.piece = hit.w;
+  if (hit.w !== selected) return;      // dragging over other pieces just turns the view
   down.hit = true;
   controls.enabled = false;            // keep the camera still while moving a piece
   stopTour(); animState = null;
-  if (selected !== hit.w) select(hit.w);
   const st = hit.w.userData.st;
   drag = { w: hit.w, id: e.pointerId, planeY: hit.point.y, ox: st.x - hit.point.x, oz: st.z - hit.point.z, moved: false, before: JSON.stringify(snapshotItems()) };
   buzz(8);
@@ -1782,6 +1843,7 @@ container.addEventListener('pointerdown', e => {
 
 addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id) return;
+  if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 5) return;   // a shaky tap is not a drag
   const r = renderer.domElement.getBoundingClientRect();
   pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   pickRay.setFromCamera(pointer, camera);
@@ -1795,7 +1857,7 @@ addEventListener('pointermove', e => {
   settleY(drag.w);
   applyState(drag.w);
   updateSelectionVisual();
-  if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) {
+  if (!drag.moved) {
     drag.moved = true;
     $('selbar').classList.add('dragging');
   }
@@ -1819,8 +1881,15 @@ addEventListener('pointerup', e => {
   if (down && e.pointerId === down.id && !down.hit && e.target === renderer.domElement) {
     const quick = performance.now() - down.t < 350 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6;
     if (quick && !walkMode) {
-      if (selected) deselect();
+      const sheetOpen = $('sheet').classList.contains('open');
+      if (editMode && down.piece) { select(down.piece); buzz(8); }
+      else if (selected) deselect();
       closeSheet();
+      // First tap on a piece while viewing: say how to change it
+      if (!editMode && !sheetOpen && !editHintShown && !touring && pickPiece(e)) {
+        editHintShown = true;
+        toast('Locked while you look around', 'Edit', () => setEditMode(true));
+      }
     }
   }
   down = null;
@@ -2035,7 +2104,7 @@ $('tourBtn').addEventListener('click', () => {
   buzz();
   if (walkMode) setWalkMode(false);
   if (planMode) setPlanMode(false);
-  deselect(); closeSheet();
+  setEditMode(false); closeSheet();
   touring = !touring;
   animState = null;
   if (touring) startTour();
@@ -2253,7 +2322,7 @@ function setHallStyle(style) {
   if (style === hallStyle) return;
   hallStyle = style;
   rebuildHall(); renderStyleSeg(); scheduleSave(); buzz();
-  toast(style === 'garden' ? 'English garden style: chocolate aisle, room for your own arches and flowers' : 'Classic style: gold pelamin and royal umbrellas');
+  toast(style === 'garden' ? 'English garden style: ivory aisle, room for your own arches and flowers' : 'Classic style: gold pelamin and royal umbrellas');
 }
 document.querySelectorAll('#styleSeg button').forEach(b => b.addEventListener('click', () => setHallStyle(b.dataset.style)));
 
@@ -2273,13 +2342,14 @@ function renderEvents() {
     box.appendChild(card);
   }
 }
-async function applyEvent(ev, view = 'overview') {
+async function applyEvent(ev, view = 'overview', { welcome = false } = {}) {
   buzz();
   if (placed.length) {
     const ok = await confirmBox(`Set up the ${ev.name}?`, `This swaps the ${placed.length} pieces in your hall for the full ${ev.name} layout. You can undo right after.`, 'Yes, set it up');
     if (!ok) return;
   }
-  pushHistory();
+  if (!welcome) pushHistory(true);
+  remember(SEEN_KEY, ev.layout);
   deselect();
   for (const w of [...placed]) removePiece(w);
   hallStyle = ev.style;
@@ -2303,7 +2373,21 @@ async function applyEvent(ev, view = 'overview') {
   scheduleSave();
   closeSheet();
   flyTo(view);
-  toast(`${ev.name} is ready: ${items.length} pieces placed`, 'Undo', undo);
+  if (welcome) toast('Welcome! Take a tour of the hall', 'Tour', () => $('tourBtn').click());
+  else toast(`${ev.name} is ready: ${items.length} pieces placed`, 'Undo', undo);
+}
+function remember(key, value) { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } }
+function recall(key) { try { return localStorage.getItem(key); } catch { return null; } }
+
+// The plain address opens the current ready-made hall. Visitors keep their own changes to it;
+// older designs are replaced once, the first time they come back after the layout changes.
+function wantsCurrentLayout() {
+  if (saved.shared || params.get('event') || ['l', 'w', 'h'].some(k => params.has(k))) return false;
+  const ev = EVENTS[0];
+  if (saved.data && recall(SEEN_KEY) === ev.layout) return false;
+  if (['stairFlowers', 'phoneBook'].every(id => S.items?.some(i => i.id === id))) { remember(SEEN_KEY, ev.layout); return false; }
+  if (saved.data) remember(BEFORE_KEY, JSON.stringify(saved.data));
+  return true;
 }
 
 $('resetHallBtn').addEventListener('click', () => {
@@ -2354,6 +2438,7 @@ function animate() {
       if (animState.t >= 1) animState = null;
     }
     controls.update();
+    keepCameraInside();
   }
   // Candle flicker & selection ring breathing
   if (!reduceMotion) {
@@ -2386,12 +2471,14 @@ applyQuality();
 rebuildHall();
 bar.style.width = '70%';
 loadBuiltInAssets();
-if (S.items?.length) loadItems(S.items);
+const freshLayout = wantsCurrentLayout();
+if (S.items?.length && !freshLayout) loadItems(S.items);
 $('savedLine').textContent = `${placed.length} piece${placed.length === 1 ? '' : 's'} in your hall · saved on this device`;
 document.fonts?.ready.then(() => markFontsReady());
 animate();
 setTimeout(() => {
   bar.style.width = '100%';
+  if (freshLayout) applyEvent(EVENTS[0], 'aisle', { welcome: true });
   setTimeout(() => $('loader').classList.add('hidden'), 350);
   if (saved.shared) toast('Opened a shared design');
   // Direct link to a ready-made event, e.g. ?event=garden  → set it up straight away

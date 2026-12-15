@@ -337,7 +337,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .toast {
   position: fixed; z-index: 70; left: 50%; top: calc(72px + var(--safe-t));
   transform: translate(-50%, -10px); opacity: 0; pointer-events: none;
-  max-width: calc(100vw - 32px); min-height: 44px;
+  width: max-content; max-width: calc(100vw - 32px); min-height: 44px;
   border-radius: 999px; padding: 6px 8px 6px 18px;
   display: flex; align-items: center; gap: 10px;
   font-size: 13px; font-weight: 500; background: var(--glass-strong);
@@ -446,3 +446,22 @@ body:has(.flying) .toast { top: calc(130px + var(--safe-t)); }
   .brand-mark, .brand-sub { display: none; }
   .brand-title { font-size: 18px; white-space: nowrap; }
 }
+
+/* ---------------- Edit mode ---------------- */
+.edit-fab {
+  position: fixed; z-index: 30; right: max(16px, calc(50vw - 260px)); bottom: calc(var(--nav-h) + 24px + var(--safe-b));
+  height: 48px; padding: 0 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600;
+  background: var(--glass-strong); transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.edit-fab:active { transform: scale(0.95); }
+.edit-mode .edit-fab, body:has(#walk-hud.active) .edit-fab, body:has(.sheet.open) .edit-fab, body:has(#tourBtn.on) .edit-fab { opacity: 0; pointer-events: none; visibility: hidden; }
+.edit-bar {
+  position: fixed; z-index: 30; left: 50%; top: calc(68px + var(--safe-t)); transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 32px); border-radius: 999px; padding: 4px 4px 4px 16px;
+  display: none; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; background: var(--glass-strong);
+}
+.edit-mode .edit-bar { display: flex; }
+.edit-bar button { height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 600; }
+.edit-bar #editDone { background: var(--accent-2); color: #fff; }
+.edit-bar button:active { transform: scale(0.95); }
+.edit-mode .toast { top: calc(130px + var(--safe-t)); }
