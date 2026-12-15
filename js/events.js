@@ -15,9 +15,9 @@ const TURN_BACK = Math.PI;        // faces the stage
 export const EVENTS = [
   {
     id: 'englishGarden',
-    layout: '2026-12-16',     // change this when the layout changes: older saved designs are then replaced by the new one
+    layout: '2026-12-16-2',   // change this when the layout changes: older saved designs are then replaced by the new one
     name: 'English Garden wedding',
-    blurb: '63 × 18 m · couple’s table in the middle · one long table each side (50 + 50 seats) · food and drinks · standing area · photo corner',
+    blurb: '63 × 18 m · couple’s table in the middle · parents’ round tables · one long table each side · 136 guest seats · flower arches · food and drinks · standing area · photo corner',
     hall: { length: 63, width: 18 },   // the real hall (the ceiling height you set is kept)
     style: 'garden',          // stone arches instead of the gold pelamin, ivory aisle
     carpet: '#b8a283',        // champagne
@@ -40,20 +40,22 @@ export function gardenPlan(hall) {
   const z0 = SL + hall.stairDepth;                         // first floor row after the stage stairs
   const wall = W / 2;
   const TABLE = 4.08;                                      // a 4.0 m feast table plus the cloth overhang
-  const coupleZ = z0 + 3.4;                                // a few metres from the stairs
-  const frontZ = coupleZ + 2.9 + TABLE / 2;                // first table of the front part (3 tables, 30 seats)
+  const coupleZ = z0 + 4.6;                                // well clear of the stairs: guests walk round both sides to the stage
+  const frontZ = coupleZ + 2.4 + TABLE / 2;                // first table of the front part (3 tables, 30 seats)
   const frontEnd = frontZ + 2.5 * TABLE;
-  const backZ = frontEnd + 2.2 + TABLE / 2;                // back part (2 tables, 20 seats) after a walk-through gap
-  const dineEnd = backZ + 1.5 * TABLE;
+  const backZ = frontEnd + 2.2 + TABLE / 2;                // back part (3 tables, 30 seats) after a walk-through gap
+  const dineEnd = backZ + 2.5 * TABLE;
   return {
     W, L, SL, z0, half, wall, TABLE, coupleZ, frontZ, frontEnd, backZ, dineEnd,
     bedX: half + 0.3,                                      // flower beds lining the aisle
     side: (half + 0.5 + wall - 1.0) / 2,                   // one row, centred between the flowers and the food
+    parentX: 5.7,                                          // parents' round tables, level with the couple
     gapZ: frontEnd + 1.1,
+    arches: [dineEnd + 0.45, frontEnd - 0.3],              // flower arches: start of the aisle, and halfway (the gap stays open)
     food: [z0 + 12.8, z0 + 21.4],                          // buffets (clear of the side exits and pillars)
     drinks: [z0 + 15.9, z0 + 24.8],
-    standFrom: dineEnd + 2.8, standTo: dineEnd + 8.0,      // standing tables, open floor
-    cartZ: dineEnd + 4.3, standBarZ: dineEnd + 7.0,
+    standFrom: dineEnd + 1.6, standTo: dineEnd + 5.2,      // standing tables in three rows
+    cartZ: dineEnd + 0.6, standBarZ: dineEnd + 3.0,
     boothZ: L - 10.9, ootdZ: L - 5.8, checkZ: L - 5.2,     // back left
     photoZ: L - 10.7, swingZ: L - 6.4, loungeZ: L - 9.2,   // back right
     bookZ: L - 9.2, phoneZ: L - 5.6,
@@ -65,10 +67,11 @@ export function gardenPlan(hall) {
  * English Garden layout, from the stage to the doors:
  *
  *   Stage        : three stone arches, bridal sofa, cake, piano; flowers tumble down the stairs
- *   Centre front : bride & groom table a few metres from the stairs, open all round (no backdrop)
- *   Right / left : family / friends. One long table each side in two parts (30 + 20 seats),
+ *   Centre front : bride & groom table (no backdrop) with a wide path round both sides to the stairs,
+ *                  and a round table for each set of parents beside it
+ *   Right / left : family / friends. One long table each side in two parts (30 + 30 seats),
  *                  with buffets and drinks bars along the wall
- *   Aisle        : flower beds and pedestals only as far as the dining tables
+ *   Aisle        : flower beds only as far as the dining tables, and two flower arches over the walkway
  *   Middle       : standing tables both sides on an open floor, sweet carts and drinks, festoon lights
  *   Back         : photobooth, OOTD spot, hedge wall, swing, lounge, phone and polaroid guest books
  *   Corners      : a large portable air cooler in each corner
@@ -107,24 +110,29 @@ function englishGarden(hall) {
   put('coupleTable', 0, P.coupleZ, 0, 1, IVORY);
   put('aisleBed', 0, P.coupleZ + 0.95, 0, 0.75, BLUSH);
   pair('hydrangea', 1.75, P.coupleZ + 0.35);
-  pair('gardenUrn', 2.5, P.coupleZ - 0.15, 0, 1, BLUSH);
+
+  // ---- Parents: a round table for eight on each side, level with the couple ----
+  if (P.parentX < wall - 2) pair('parentTable', P.parentX, P.coupleZ, 0, 1, IVORY);
 
   // ---- Family (right) and friends (left): one long table each side, in two parts ----
-  for (const [first, n] of [[P.frontZ, 3], [P.backZ, 2]]) for (let i = 0; i < n; i++) {
+  for (const [first, n] of [[P.frontZ, 3], [P.backZ, 3]]) for (let i = 0; i < n; i++) {
     const z = first + i * TABLE;
     pair('gardenTable', side, z, Math.PI / 2, 1, SAGE);
     pair('aisleBed', P.bedX, z, Math.PI / 2, 1, BLUSH);     // flowers on the floor stop with the tables
     if (i < n - 1) pair('floralCloud', side, z + TABLE / 2, 0, 1, BLUSH);
   }
   pair('gardenUrn', side, P.gapZ, 0, 1, BLUSH);
-  pair('gardenUrn', P.bedX, P.dineEnd + 0.4, 0, 1, BLUSH);
+  for (const z of P.arches) put('flowerGate', 0, z, 0, 1, BLUSH);
 
   // ---- Food and drinks along the walls beside the dining tables ----
   for (const z of P.food) pair('buffet', wall - 0.85, z, -Math.PI / 2, 1, IVORY);
   for (const z of P.drinks) pair('gardenBar', wall - 0.8, z, -Math.PI / 2, 1, IVORY);
 
   // ---- Standing area: open floor, no flowers underfoot; just drinks and snacks at the walls ----
-  for (let z = P.standFrom; z <= P.standTo + 0.01; z += 2.6) for (const x of [3.1, 5.8]) if (x < wall - 2) pair('cocktail', x, z, 0, 1, IVORY);
+  // Three staggered rows (3 + 2 + 2 tables a side), about 2 m apart; the last row stays clear of the photobooth and photo wall
+  [[2.4, 4.3, 6.2], [3.35, 5.25], [2.4, 4.3]].forEach((row, i) => {
+    for (const x of row) if (x < wall - 2) pair('cocktail', x, P.standFrom + i * 1.8, 0, 1, IVORY);
+  });
   pair('snackCart', wall - 0.85, P.cartZ, -Math.PI / 2, 1, SOFT_SAGE);
   pair('gardenBar', wall - 0.8, P.standBarZ, -Math.PI / 2, 1, IVORY);
   put('festoon', 0, (P.standFrom + P.standTo) / 2);
