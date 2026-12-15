@@ -17,10 +17,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
-  CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, thumbUrl,
+  CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, setDetail, bake, thumbUrl,
   loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261216b';
-import { EVENTS, gardenPlan } from './events.js?v=20261216b';
+} from './catalog.js?v=20261216c';
+import { EVENTS, gardenPlan } from './events.js?v=20261216c';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,7 +34,6 @@ const buzz = (ms = 10) => { try { if (navigator.userActivation?.isActive) naviga
 const SAVE_KEY = 'hall3d.save.v1';
 const TRIED_KEY = 'hall3d.tried.v1';
 const COACH_KEY = 'hall3d.coach.v1';
-const SEEN_KEY = 'hall3d.layoutSeen.v1';       // the ready-made layout this visitor already has
 const BEFORE_KEY = 'hall3d.before.v1';         // quiet safety copy of an older design that the current layout replaced
 const DEFAULT_HALL = { length: 63, width: 18, height: 8, stageLength: 10, stageHeight: 1.2 };
 const LIMITS = {
@@ -45,13 +44,18 @@ const clampN = (v, [min, max], fb) => { const n = parseFloat(v); return Number.i
 const CARPETS = [['Royal blue', '#1d4070'], ['Burgundy', '#5c1b27'], ['Emerald', '#1f4b3a'], ['Charcoal', '#2f3034'], ['Champagne', '#b8a283'], ['Ivory', '#d8cfbe'], ['Mist blue', '#8a98a8']];
 const CURTAINS = [['Ivory', '#ffffff'], ['Blush', '#f4d2d4'], ['Champagne', '#efdcb6'], ['Sage', '#d2dec6'], ['Dusty blue', '#cfdae8'], ['Lavender', '#ddd3ee'], ['Forest', '#3e5a43']];
 
+// Is this design made on the current ready-made hall? (The mark lives inside the design itself.)
+const isCurrent = d => d?.layout === EVENTS[0].layout || ['stairFlowers', 'phoneBook'].every(id => d?.items?.some(i => i.id === id));
+
 function readSaved() {
   // A shared link (#d=...) wins over what is saved on this device
   try {
     const m = location.hash.match(/[#&]d=([^&]+)/);
     if (m) {
       const json = decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))));
-      return { data: JSON.parse(json), shared: true };
+      const data = JSON.parse(json);
+      if (isCurrent(data)) return { data, shared: true };
+      window.history.replaceState(null, '', location.pathname);   // a link to an older design opens the current hall
     }
   } catch { /* bad link: ignore */ }
   try {
@@ -63,10 +67,10 @@ function readSaved() {
 const saved = readSaved();
 const S = saved.data || {};
 const params = new URLSearchParams(location.search);
-// Tidy the address after a fresh-version reload (see the check in index.html)
-if (params.has('fresh')) {
+// Tidy the address: after a fresh-version reload (see index.html), and old ?event= links, which now open the same hall
+if (params.has('fresh') || params.has('event')) {
   const clean = new URLSearchParams(location.search);
-  clean.delete('fresh');
+  clean.delete('fresh'); clean.delete('event');
   const qs = clean.toString();
   window.history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
 }
@@ -86,9 +90,10 @@ let carpetColour = S.carpet || CARPETS[0][1];
 let curtainColour = S.curtain || CURTAINS[0][1];
 let currentMood = S.mood || 'ceremony';
 // Hall style: 'classic' (gold Malay pelamin, cream aisle) or 'garden' (English garden: ivory aisle, no pelamin)
-let hallStyle = S.style === 'garden' ? 'garden' : 'classic';
+const freshLayout = wantsCurrentLayout();     // set up the current ready-made hall on start?
+let hallStyle = freshLayout || S.style === 'garden' ? 'garden' : 'classic';
 const RUNNER_COLOURS = { classic: 0xe3cda8, garden: 0xdccfb8 };
-let quality = S.quality || (coarsePointer ? 'smooth' : 'high');
+let quality = S.quality || 'smooth';
 
 let tried = new Set();
 try { tried = new Set(JSON.parse(localStorage.getItem(TRIED_KEY) || '[]')); } catch { /* ignore */ }
@@ -118,7 +123,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 // Shadows are only re-drawn when something changes (moving the view, adding or moving a piece)
 renderer.shadowMap.autoUpdate = false;
-const markShadows = () => { renderer.shadowMap.needsUpdate = true; };
+const markShadows = () => { renderer.shadowMap.needsUpdate = true; wake(); };
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.9;
 container.appendChild(renderer.domElement);
@@ -145,15 +150,81 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight 
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-function applyQuality() {
-  const pr = quality === 'high' ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.25);
+let pixelRatio = 1;
+function setPixelRatio(pr) {
+  pixelRatio = pr;
   renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight);
   composer.setPixelRatio(pr);
   composer.setSize(innerWidth, innerHeight);
-  keyLight.shadow.mapSize.set(quality === 'high' ? 4096 : 1024, quality === 'high' ? 4096 : 1024);
+}
+// "Smooth" (the default) keeps the same hall but uses fewer lights, simpler far-away flowers,
+// plainer fabric shine, and rests when nothing moves.
+const isLite = () => quality !== 'high';
+function applyQuality() {
+  const lite = isLite();
+  setPixelRatio(Math.min(devicePixelRatio, lite ? 1.5 : 2));
+  document.body.classList.toggle('lite', lite);
+  const size = lite ? 2048 : 4096;
+  keyLight.shadow.mapSize.set(size, size);
   keyLight.shadow.map?.dispose(); keyLight.shadow.map = null;
+  pelaminSpot.castShadow = !lite;
+  stageWarm2.visible = stageWarm3.visible = !lite;
+  lightPool.forEach((l, i) => { l.visible = !lite || i < 2; });
+  setLightingMood(currentMood, true);
+  scene.traverse(simplifyMaterial);
+  if (hallRoot.children.length) populateBuiltInModels();
+  if (placed.length && placed[0].userData.lite !== lite) { deselect(); loadItems(snapshotItems()); }   // rebuild the pieces for this quality
+  markShadows(); wake();
   document.querySelectorAll('#qualitySeg button').forEach(b => b.classList.toggle('on', b.dataset.q === quality));
+}
+// Fabric sheen and lacquer are the costliest part of a material: switch them off in Smooth
+function simplifyMaterial(o) {
+  if (!o.isMesh) return;
+  for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+    if (!m.isMeshPhysicalMaterial) continue;
+    const u = m.userData;
+    if (u.sheen0 == null) { u.sheen0 = m.sheen; u.coat0 = m.clearcoat; }
+    const sheen = isLite() ? 0 : u.sheen0, coat = isLite() ? 0 : u.coat0;
+    if (m.sheen !== sheen || m.clearcoat !== coat) { m.sheen = sheen; m.clearcoat = coat; m.needsUpdate = true; }
+  }
+}
+// Still objects don't need their position worked out again every frame
+function freeze(root) {
+  root.traverse(o => { o.updateMatrix(); if (!o.userData.flame || isLite()) o.matrixAutoUpdate = false; });
+}
+
+// Rest when nothing changes (Smooth only): touching, moving or any change wakes the picture up
+let awakeUntil = 0;
+function wake(ms = 1200) { awakeUntil = Math.max(awakeUntil, performance.now() + ms); }
+for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'click', 'resize', 'input']) addEventListener(ev, () => wake(), { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => wake());
+let lastPose = '', lastDrawn = 0;
+function shouldDraw(now) {
+  const p = camera.position, q = camera.quaternion;
+  const pose = `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)},${q.x.toFixed(5)},${q.y.toFixed(5)},${q.z.toFixed(5)},${camera.fov}`;
+  const moved = pose !== lastPose;
+  lastPose = pose;
+  if (!isLite() || moved || now < awakeUntil || now - lastDrawn > 500) return true;
+  return false;
+}
+
+// Too slow on this device? Lower the sharpness one small step at a time
+let slowSum = 0, slowCount = 0, lastFrameAt = 0, slowHint = false;
+function watchSpeed(now) {
+  const gap = now - lastFrameAt;
+  lastFrameAt = now;
+  if (gap > 250 || now < 6000 || document.hidden) { slowSum = slowCount = 0; return; }   // resting, loading or in the background
+  slowSum += gap;
+  if (++slowCount < 45) return;
+  const avg = slowSum / slowCount;
+  slowSum = slowCount = 0;
+  if (avg < 29) return;
+  if (pixelRatio > 0.9) setPixelRatio(Math.max(0.85, pixelRatio * 0.85));
+  else if (!isLite() && !slowHint) {
+    slowHint = true;
+    toast('Feels slow on this device?', 'Make it smooth', () => { quality = 'smooth'; applyQuality(); scheduleSave(); });
+  }
 }
 
 // =============================================================================
@@ -340,19 +411,21 @@ for (let i = 0; i < LIGHT_POOL_SIZE; i++) {
   lightPool.push(l);
 }
 
-// Fit the sun's shadow box around the area the camera is looking at
+// The sun's shadow box covers the whole hall, so shadows never need re-drawing while you move around
 let lastShadowFit = '';
 function fitKeyShadow() {
-  const t = controls.target;
-  const reach = THREE.MathUtils.clamp(camera.position.distanceTo(t) * 0.9, 14, 60);
-  const key = `${Math.round(t.x)},${Math.round(t.z)},${Math.round(reach / 2)}`;
+  const { length: L, width: W, height: H } = HALL;
+  const key = `${L},${W},${H}`;
   if (key === lastShadowFit) return;
   lastShadowFit = key;
   markShadows();
   const sc = keyLight.shadow.camera;
-  keyLight.target.position.set(t.x, 0, t.z);
-  keyLight.position.set(t.x + 10, 22, t.z + 18);
-  sc.left = -reach; sc.right = reach; sc.top = reach; sc.bottom = -reach;
+  const far = 1.2 + L / 50;
+  keyLight.target.position.set(0, 0, L / 2);
+  keyLight.position.set(10 * far, 22 * far, L / 2 + 18 * far);
+  sc.right = L * 0.245 + W * 0.44 + 1; sc.left = -sc.right;
+  sc.top = L * 0.32 + W * 0.18 + H * 0.69 + 1; sc.bottom = -(L * 0.32 + W * 0.18 + 1);
+  sc.far = 30 * far * 2;
   sc.updateProjectionMatrix();
 }
 
@@ -673,6 +746,14 @@ function rebuildHall() {
     dimensionLabels.push(item);
   }
 
+  // Walls, beams, lamps and steps: one mesh per material instead of hundreds of small ones
+  for (const g of [structureGroup, ceilingGroup, sideStairsGroup, centerStairsGroup]) {
+    const joined = bake(g, false, true);
+    g.clear();
+    g.add(...joined.children);
+  }
+  freeze(hallRoot);
+  hallRoot.traverse(simplifyMaterial);
   applyToggles();
   populateBuiltInModels();
   setLightingMood(currentMood, true);
@@ -715,13 +796,14 @@ function spawnModel(template, targetH, pos, rotY = 0, useTrueSize = false) {
 
 function populateBuiltInModels() {
   if (!realModelsGroup) return;
+  markShadows();
   realModelsGroup.clear();
   const W = HALL.width, L = HALL.length, SL = HALL.stageLength, SH = HALL.stageHeight;
   const pelZ = Math.min(2.5, SL * 0.28);
   const aisleEnd = Math.min(L - 5, SL + HALL.stairDepth + 24);
   const half = HALL.aisleWidth / 2;
   const span = Math.min(W / 2 - 2.6, 7.6);
-  const add = (o) => realModelsGroup.add(o);
+  const add = (o) => { realModelsGroup.add(o); freeze(o); };
   const classic = hallStyle === 'classic';
 
   if (classic && builtIn.sofa) {
@@ -752,41 +834,55 @@ function populateBuiltInModels() {
       add(spawnModel(builtIn.vaseFlowers, 0.92, new THREE.Vector3(side * 3.8, SH, SL - 0.8), side * 1.4));
     }
   }
-  if (builtIn.pottedPlant) {
+  if (builtIn.pottedPlant && !isLite()) {      // very detailed scans: only in Best look
     for (const side of [-1, 1]) {
       add(spawnModel(builtIn.pottedPlant, 1.85, new THREE.Vector3(side * (W / 2 - 1.3), SH, 1.5), side));
       add(spawnModel(builtIn.pottedPlant, 1.9, new THREE.Vector3(side * 3.2, 0, L - 1.6), side * 2));
     }
   }
   realModelsGroup.visible = toggleState.decor;
+  realModelsGroup.traverse(simplifyMaterial);
   markShadows();
+  fetchBuiltIns();
 }
 
 function loadBuiltInAssets() {
-  const pill = $('assetPill'), text = $('assetText');
-  const total = 6;
-  let done = 0;
-  const step = () => {
-    done++;
-    text.textContent = done >= total ? 'Real 3D models ready' : `Loading real 3D models ${done}/${total}`;
-    if (done >= total) setTimeout(() => pill.classList.add('hidden'), 1200);
-  };
   new RGBELoader().load('https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/ballroom_1k.hdr', hdr => {
     hdr.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = pmrem.fromEquirectangular(hdr).texture;
     scene.environmentIntensity = 0.55;
     hdr.dispose();
-    step();
-  }, undefined, step);
-  const got = (key) => (root) => { builtIn[key] = root; populateBuiltInModels(); step(); };
-  loadGLB(KHRONOS + 'GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb', m => {
-    if (!m.material || m.material.metalness > 0.5) return;
-    m.material = m.material.clone(); m.material.color.setHex(0xefe6d3);
-  }).then(got('sofa'), step);
-  loadGLB(KHRONOS + 'GlassVaseFlowers/glTF-Binary/GlassVaseFlowers.glb').then(got('vaseFlowers'), step);
-  loadPolyHaven('fern_02').then(got('fern'), step);
-  loadPolyHaven('shrub_01').then(got('shrub'), step);
-  loadPolyHaven('potted_plant_01').then(got('pottedPlant'), step);
+    wake();
+  });
+}
+// The built-in scanned models are big downloads: fetch each one only when this hall style shows it
+const asked = new Set();
+function fetchBuiltIns() {
+  const jobs = {
+    sofa: () => loadGLB(KHRONOS + 'GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb', m => {
+      if (!m.material || m.material.metalness > 0.5) return;
+      m.material = m.material.clone(); m.material.color.setHex(0xefe6d3);
+    }),
+    vaseFlowers: () => loadGLB(KHRONOS + 'GlassVaseFlowers/glTF-Binary/GlassVaseFlowers.glb'),
+    fern: () => loadPolyHaven('fern_02'),
+    shrub: () => loadPolyHaven('shrub_01'),
+    pottedPlant: () => loadPolyHaven('potted_plant_01')
+  };
+  const need = [...(hallStyle === 'classic' ? ['sofa', 'vaseFlowers', 'fern', 'shrub'] : []), ...(isLite() ? [] : ['pottedPlant'])].filter(k => !asked.has(k));
+  if (!need.length) return;
+  const pill = $('assetPill'), text = $('assetText');
+  let done = 0;
+  text.textContent = 'Loading real 3D models…';
+  pill.classList.remove('hidden');
+  const step = () => {
+    if (++done < need.length) return;
+    text.textContent = 'Real 3D models ready';
+    setTimeout(() => pill.classList.add('hidden'), 1200);
+  };
+  for (const key of need) {
+    asked.add(key);
+    jobs[key]().then(root => { builtIn[key] = root; populateBuiltInModels(); step(); }, step);
+  }
 }
 
 // =============================================================================
@@ -805,7 +901,7 @@ function setLightingMood(mood, silent = false) {
   hemiLight.intensity = m.hemi;
   keyLight.intensity = m.key;
   pelaminSpot.intensity = m.spot;
-  stageWarm1.intensity = m.w1;
+  stageWarm1.intensity = m.w1 * (isLite() ? 1.5 : 1);        // one stage lamp does the work of three in Smooth
   stageWarm2.intensity = stageWarm3.intensity = m.w2;
   stageWarm2.color.setHex(m.warmCol); stageWarm3.color.setHex(m.warmCol);
   ledMat.emissiveIntensity = m.led;
@@ -1090,7 +1186,7 @@ function pickSurface(e) {
   const rc = new THREE.Raycaster();
   const r = renderer.domElement.getBoundingClientRect();
   rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  const things = [structureGroup, centerStairsGroup, sideStairsGroup, ...placed.filter(p => !p.userData.def.hang)].filter(g => g?.visible);
+  const things = [structureGroup, centerStairsGroup, sideStairsGroup, ...piecesNearRay(rc.ray, placed.filter(p => !p.userData.def.hang))].filter(g => g?.visible);
   return rc.intersectObjects(things, true)[0]?.point || null;
 }
 function updateFly(dt, fwd, right, lift, fast) {
@@ -1510,6 +1606,39 @@ function applyState(w) {
   w.position.set(st.x, st.y, st.z);
   w.rotation.y = st.r;
   w.scale.setScalar(st.s);
+  w.updateMatrix();
+}
+
+// Choose how detailed each piece's flowers are, by distance (checked a few times a second)
+let lastDetailAt = 0;
+const _eye = new THREE.Vector3();
+function updateDetail(now) {
+  if (now - lastDetailAt < 180) return;
+  lastDetailAt = now;
+  const steps = isLite() ? [0, 5, 13] : [6, 15, 34];
+  camera.getWorldPosition(_eye);
+  for (const w of placed) {
+    const { st, size, flowers, flames } = w.userData;
+    if (!flowers) continue;
+    const d = Math.hypot(_eye.x - st.x, _eye.y - st.y - size.y / 2, _eye.z - st.z) - Math.max(size.x, size.z) * st.s * 0.5;
+    const level = d < steps[0] ? 0 : d < steps[1] ? 1 : d < steps[2] ? 2 : 3;
+    const was = w.userData.detail;
+    if (level === was || (was >= 0 && Math.abs(d - steps[Math.min(level, was)]) < 0.6)) continue;   // no flicker at the border
+    w.userData.detail = level;
+    setDetail(flowers, level);
+    for (const f of flames) f.visible = level < 3;
+  }
+}
+
+// Only the pieces a ray could touch (testing every petal in the hall is slow)
+const _ball = new THREE.Sphere();
+function piecesNearRay(ray, list) {
+  return list.filter(w => {
+    const b = localBoxOf(w);
+    if (!b) return false;
+    b.getBoundingSphere(_ball).applyMatrix4(w.matrixWorld);
+    return ray.intersectsSphere(_ball);
+  });
 }
 
 // Find the surface a piece rests on: floor/stage/stairs, or the top of another piece (cake on a table!)
@@ -1520,7 +1649,7 @@ function supportY(x, z, self) {
   downRay.far = 2.4;
   const targets = placed.filter(p => p !== self && !p.userData.def.hang && !p.userData.def.noStack && p.userData.content);
   let best = base;
-  for (const hit of downRay.intersectObjects(targets, true)) {
+  for (const hit of downRay.intersectObjects(piecesNearRay(downRay.ray, targets), true)) {
     if (!hit.face) continue;
     const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
     if (n.y > 0.65 && hit.point.y <= base + 1.5 && hit.point.y > best) best = hit.point.y;
@@ -1539,21 +1668,27 @@ function spawn(def, st) {
   st.uid = st.uid || uidSeq++;
   uidSeq = Math.max(uidSeq, st.uid + 1);
   if (st.t == null && def.tint) st.t = def.tint;
-  w.userData = { def, st, size: new THREE.Vector3(0.6, def.h, 0.6), content: null, flames: [], beams: [] };
+  w.userData = { def, st, lite: isLite(), size: new THREE.Vector3(0.6, def.h, 0.6), content: null, flames: [], beams: [] };
   const ph = new THREE.Mesh(new THREE.BoxGeometry(0.6, Math.max(0.05, Math.min(def.h, 2.5)), 0.6), placeholderMat);
   ph.position.y = Math.min(def.h, 2.5) / 2;
   w.add(ph);
   w.userData.placeholder = ph;
+  w.matrixAutoUpdate = false;
   placedRoot.add(w);
   placed.push(w);
   if (def.hang) st.y = HALL.height - def.h * st.s - 0.02;
   applyState(w);
-  w.userData.ready = createContent(def, st.t).then(content => {
+  w.userData.ready = createContent(def, st.t, isLite()).then(content => {
     if (!w.parent) return;
     w.remove(ph);
     w.add(content);
     w.userData.content = content;
+    w.userData.flowers = [];
+    w.userData.detail = -1;
+    content.traverse(simplifyMaterial);
+    freeze(content);
     content.traverse(o => {
+      if (o.userData.lod) w.userData.flowers.push(o);
       if (o.userData.flame) w.userData.flames.push(o);
       if (o.userData.beam) { w.userData.beams.push(o); o.raycast = noRaycast; }
     });
@@ -1561,11 +1696,13 @@ function spawn(def, st) {
     w.userData.size = box.getSize(new THREE.Vector3());
     if (!def.hang && !def.flat) {
       const blob = new THREE.Mesh(blobGeo, blobMat);
-      blob.scale.set(w.userData.size.x * 1.25 + 0.15, 1, w.userData.size.z * 1.25 + 0.15);
-      blob.position.y = 0.004;
+      const lb = localBoxOf(w), ls = lb.getSize(new THREE.Vector3()), lc = lb.getCenter(new THREE.Vector3());   // the piece's own footprint, before turning
+      blob.scale.set(ls.x * 1.25 + 0.15, 1, ls.z * 1.25 + 0.15);
+      blob.position.set(lc.x, 0.004, lc.z);
       blob.raycast = noRaycast;
       blob.renderOrder = -1;
       w.add(blob);
+      freeze(blob);
     }
     if (def.hang) { settleY(w); applyState(w); }
     markShadows();
@@ -1816,7 +1953,7 @@ function pickPiece(e) {
   const r = renderer.domElement.getBoundingClientRect();
   pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   pickRay.setFromCamera(pointer, camera);
-  const hits = pickRay.intersectObjects(placed.filter(p => p.visible), true);
+  const hits = pickRay.intersectObjects(piecesNearRay(pickRay.ray, placed.filter(p => p.visible)), true);
   for (const h of hits) {
     let o = h.object;
     while (o && o.parent !== placedRoot) o = o.parent;
@@ -1950,7 +2087,7 @@ function buildSave() {
     v: 1,
     hall: { length: HALL.length, width: HALL.width, height: HALL.height, stageLength: HALL.stageLength, stageHeight: HALL.stageHeight },
     toggles: { decor: toggleState.decor, sideStairs: toggleState.sideStairs, centerStairs: toggleState.centerStairs, dimensions: toggleState.dimensions },
-    carpet: carpetColour, curtain: curtainColour, mood: currentMood, quality, style: hallStyle,
+    carpet: carpetColour, curtain: curtainColour, mood: currentMood, quality, style: hallStyle, layout: EVENTS[0].layout,
     items: snapshotItems()
   };
 }
@@ -2163,7 +2300,7 @@ function renderCards() {
     imgBox.className = 'card-img';
     const img = cardImage(def);
     if (img) imgBox.appendChild(img);
-    else { imgBox.innerHTML = '<span class="shimmer"></span>'; queueThumb(def); }
+    else { imgBox.innerHTML = '<span class="shimmer"></span>'; cardWatch.observe(card); }
     card.appendChild(imgBox);
     const name = document.createElement('div');
     name.className = 'card-name';
@@ -2181,6 +2318,10 @@ $('searchInput').addEventListener('input', e => { searchText = e.target.value; r
 let thumbRenderer = null, thumbScene = null, thumbCam = null;
 const thumbQueue = [];
 let thumbBusy = false;
+// Draw a card's picture only when it scrolls into view
+const cardWatch = new IntersectionObserver(list => {
+  for (const e of list) if (e.isIntersecting) { cardWatch.unobserve(e.target); queueThumb(CATALOG_BY_ID[e.target.dataset.id]); }
+}, { rootMargin: '120px' });
 function queueThumb(def) {
   if (thumbCache.has(def.id) || thumbQueue.includes(def)) return;
   thumbQueue.push(def);
@@ -2203,7 +2344,7 @@ async function nextThumb() {
       thumbScene.add(d, new THREE.AmbientLight(0xffffff, 0.4));
       thumbCam = new THREE.PerspectiveCamera(28, 1, 0.01, 200);
     }
-    const obj = await createContent(def, def.tint);
+    const obj = await createContent(def, def.tint, isLite());
     thumbScene.add(obj);
     const box = new THREE.Box3().setFromObject(obj);
     const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
@@ -2349,7 +2490,6 @@ async function applyEvent(ev, view = 'overview', { welcome = false } = {}) {
     if (!ok) return;
   }
   if (!welcome) pushHistory(true);
-  remember(SEEN_KEY, ev.layout);
   deselect();
   for (const w of [...placed]) removePiece(w);
   hallStyle = ev.style;
@@ -2377,15 +2517,11 @@ async function applyEvent(ev, view = 'overview', { welcome = false } = {}) {
   else toast(`${ev.name} is ready: ${items.length} pieces placed`, 'Undo', undo);
 }
 function remember(key, value) { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } }
-function recall(key) { try { return localStorage.getItem(key); } catch { return null; } }
 
 // The plain address opens the current ready-made hall. Visitors keep their own changes to it;
 // older designs are replaced once, the first time they come back after the layout changes.
 function wantsCurrentLayout() {
-  if (saved.shared || params.get('event') || ['l', 'w', 'h'].some(k => params.has(k))) return false;
-  const ev = EVENTS[0];
-  if (saved.data && recall(SEEN_KEY) === ev.layout) return false;
-  if (['stairFlowers', 'phoneBook'].every(id => S.items?.some(i => i.id === id))) { remember(SEEN_KEY, ev.layout); return false; }
+  if (isCurrent(S)) return false;
   if (saved.data) remember(BEFORE_KEY, JSON.stringify(saved.data));
   return true;
 }
@@ -2416,12 +2552,11 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   fitLens();
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
+  setPixelRatio(pixelRatio);
 });
 
 const clock = new THREE.Clock();
-function animate() {
+function animate(now = performance.now()) {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
   const t = clock.elapsedTime;
@@ -2440,9 +2575,14 @@ function animate() {
     controls.update();
     keepCameraInside();
   }
-  // Candle flicker & selection ring breathing
+  if (selected || touring || animState) wake(300);
+  if (!shouldDraw(now)) return;
+  lastDrawn = now;
+  watchSpeed(now);
+  updateDetail(now);
+  // Candle flicker (Best look) & selection ring breathing
   if (!reduceMotion) {
-    for (const w of placed) {
+    if (!isLite()) for (const w of placed) {
       const f = w.userData.flames;
       for (let i = 0; i < f.length; i++) f[i].scale.y = 2.2 * (1 + 0.1 * Math.sin(t * 13 + i * 2.1 + w.userData.st.uid) + 0.05 * Math.sin(t * 31 + i));
     }
@@ -2471,21 +2611,14 @@ applyQuality();
 rebuildHall();
 bar.style.width = '70%';
 loadBuiltInAssets();
-const freshLayout = wantsCurrentLayout();
 if (S.items?.length && !freshLayout) loadItems(S.items);
 $('savedLine').textContent = `${placed.length} piece${placed.length === 1 ? '' : 's'} in your hall · saved on this device`;
 document.fonts?.ready.then(() => markFontsReady());
+if (params.has('stats')) window.hallStats = { renderer, scene, camera, placed };   // for measuring speed: add ?stats
 animate();
 setTimeout(() => {
   bar.style.width = '100%';
   if (freshLayout) applyEvent(EVENTS[0], 'aisle', { welcome: true });
   setTimeout(() => $('loader').classList.add('hidden'), 350);
   if (saved.shared) toast('Opened a shared design');
-  // Direct link to a ready-made event, e.g. ?event=garden  → set it up straight away
-  const wanted = params.get('event');
-  if (wanted) {
-    const ev = EVENTS.find(e => e.id === wanted || e.link === wanted);
-    window.history.replaceState(null, '', location.pathname);   // a reload keeps the user's own changes
-    if (ev) setTimeout(() => applyEvent(ev, 'aisle'), 500);
-  }
 }, 60);

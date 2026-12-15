@@ -465,3 +465,8 @@ body:has(.flying) .toast { top: calc(130px + var(--safe-t)); }
 .edit-bar #editDone { background: var(--accent-2); color: #fff; }
 .edit-bar button:active { transform: scale(0.95); }
 .edit-mode .toast { top: calc(130px + var(--safe-t)); }
+
+/* ---------------- Smooth quality ---------------- */
+/* Blurring the moving 3D picture behind every button is slow on phones: use a soft solid panel instead */
+.lite .glass, .lite .tour-caption { -webkit-backdrop-filter: none; backdrop-filter: none; background-color: var(--glass-strong); }
+.lite .icon-btn.on, .lite .fly-lift .round-btn.on { background: var(--accent-2); }
