@@ -92,29 +92,60 @@ function rng(seed) {
 }
 
 // -----------------------------------------------------------------------------
-// Flower system: instanced rose-like blooms + leaves (cheap, looks lush)
+// Flower system: instanced roses with real petals + leaves (cheap, looks lush)
 // -----------------------------------------------------------------------------
-const BLOOM_GEO = (() => {
-  const g = new THREE.SphereGeometry(1, 16, 12);
-  const p = g.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const th = Math.atan2(v.z, v.x);
-    const ph = Math.acos(THREE.MathUtils.clamp(v.y, -1, 1));
-    // spiral petal ridges, flattened cup shape
-    let r = 1 + 0.16 * Math.sin(th * 5 + ph * 7) * Math.sin(ph);
-    if (v.y > 0.55) r *= 0.9 + 0.1 * Math.sin(th * 3 + ph * 11);
-    v.multiplyScalar(r);
-    v.y *= 0.78;
-    p.setXYZ(i, v.x, v.y, v.z);
-  }
+// Real petals: every bloom is built from curved, overlapping petals. The colours stored in the shape are
+// multiplied with the flower's own colour: deep and warm in the heart, light at the petal tips.
+const HEART = [0.66, 0.4, 0.42], TIP = [1.06, 1.03, 1.02];
+/**
+ * rings: [petals, reach, height, half width (radians), curl outwards, glow 0-1 (how light the ring is)]
+ * across / along: how finely each petal is divided (more = smoother, for close up)
+ */
+function petalBloom(rings, across, along, scale = 1) {
+  const pos = [], col = [], idx = [];
+  rings.forEach(([n, reach, height, wide, curl, glow], ring) => {
+    for (let k = 0; k < n; k++) {
+      const turn = (k / n) * Math.PI * 2 + ring * 0.7, wob = 1 + 0.07 * Math.sin(k * 2.4 + ring);      // no two petals quite alike
+      const first = pos.length / 3;
+      for (let j = 0; j <= along; j++) for (let i = 0; i <= across; i++) {
+        const u = (i / across) * 2 - 1;
+        const t = (j / along) * (1 - 0.2 * u * u);                              // rounded tip
+        const out = reach * wob * Math.pow(Math.sin(t * Math.PI / 2), 0.75) + curl * t ** 4 + 0.05 * u;   // one edge tucks under the next petal
+        const up = -0.5 + (height + 0.5) * Math.pow(t, 1.35) - curl * 0.55 * t ** 6 - 0.07 * u * u * t;
+        const a = turn + u * wide * (0.45 + 0.55 * Math.sin(Math.min(1, t * 1.25) * Math.PI / 2));
+        pos.push(Math.cos(a) * out * scale, up * scale, Math.sin(a) * out * scale);
+        const light = Math.min(1, glow * 0.55 + 0.6 * t ** 1.5 * (0.55 + 0.45 * glow)) * (1 - 0.1 * u * u);
+        for (let c = 0; c < 3; c++) col.push(HEART[c] + (TIP[c] - HEART[c]) * light);
+      }
+      const row = across + 1;
+      for (let j = 0; j < along; j++) for (let i = 0; i < across; i++) {
+        const q = first + j * row + i;
+        if (j > 0) idx.push(q, q + 1, q + row);                                  // (the petal starts in a point)
+        idx.push(q + 1, q + row + 1, q + row);
+      }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+  g.setIndex(idx);
   g.computeVertexNormals();
   return g;
-})();
+}
+// Garden rose for close up
+const BLOOM_GEO = petalBloom([[3, 0.2, 0.62, 1.25, 0, 0.1], [4, 0.42, 0.6, 0.95, 0.03, 0.35], [5, 0.7, 0.48, 0.78, 0.1, 0.65], [6, 0.92, 0.2, 0.66, 0.16, 1]], 4, 4);
+// Small open blossom with five petals, for the hanging strands and tiny flowers
+const BLOSSOM_RINGS = [[3, 0.22, 0.3, 1.2, 0, 0], [5, 0.95, 0.3, 0.6, 0.15, 1]];
+const BLOSSOM_GEO = petalBloom(BLOSSOM_RINGS, 2, 2);
 
-// Light version for tiny or high-up blooms (80 triangles instead of ~360)
-const BLOOM_LOW = new THREE.IcosahedronGeometry(1, 1).scale(1, 0.8, 1);
+// Flower materials show both sides of a petal and use the colours stored in the shape
+const petalMats = new WeakMap();
+function petalMat(m) {
+  if (m.vertexColors) return m;
+  if (!petalMats.has(m)) { const c = m.clone(); c.vertexColors = true; c.side = THREE.DoubleSide; petalMats.set(m, c); }
+  return petalMats.get(m);
+}
 
 const LEAF_GEO = (() => {
   const s = new THREE.Shape();
@@ -143,12 +174,12 @@ function flowers(parent, opt) {
     width = 1, height = 1, arcFrom = 0, arcTo = Math.PI, depth = 0.12, centers = null,
     low = false, shadows = true      // low: lighter bloom shape · shadows: cast shadows
   } = opt;
-  const geo = low ? BLOOM_LOW : BLOOM_GEO;
+  const tiny = size < 0.036, geo = tiny ? BLOSSOM_GEO : low ? BLOOM_MID : BLOOM_GEO;
   const r = rng(seed);
   const nAccent = Math.round(count * accentShare);
   const nMain = count - nAccent;
-  const main = new THREE.InstancedMesh(geo, mat, nMain);
-  const acc = new THREE.InstancedMesh(geo, accent, Math.max(1, nAccent));
+  const main = new THREE.InstancedMesh(geo, petalMat(mat), nMain);
+  const acc = new THREE.InstancedMesh(geo, petalMat(accent), Math.max(1, nAccent));
   const nLeaves = Math.round(count * leaves);
   const leaf = new THREE.InstancedMesh(LEAF_GEO, MAT.leaf, Math.max(1, nLeaves));
   for (const im of [main, acc, leaf]) { im.castShadow = shadows; im.receiveShadow = true; im.userData.keep = true; }
@@ -198,7 +229,7 @@ function flowers(parent, opt) {
   }
   if (nAccent === 0) acc.count = 0;
   if (nLeaves === 0) leaf.count = 0;
-  main.userData.lod = acc.userData.lod = low ? 'small' : 'bloom';
+  main.userData.lod = acc.userData.lod = tiny ? 'tiny' : low ? 'small' : 'bloom';
   leaf.userData.lod = 'leaf';
   for (const im of [main, acc, leaf]) im.userData.full = im.count;
   parent.add(main, acc, leaf);
@@ -206,23 +237,10 @@ function flowers(parent, opt) {
 }
 
 // ---- Level of detail: flowers far away use simpler, slightly bigger shapes and fewer of them ----
-const BLOOM_MID = (() => {                                             // ~90 triangles, still shows petals
-  const g = new THREE.SphereGeometry(1, 9, 6), p = g.attributes.position, v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const th = Math.atan2(v.z, v.x), ph = Math.acos(THREE.MathUtils.clamp(v.y, -1, 1));
-    v.multiplyScalar(1 + 0.13 * Math.sin(th * 4 + ph * 5) * Math.sin(ph));
-    p.setXYZ(i, v.x, v.y * 0.78, v.z);
-  }
-  g.computeVertexNormals();
-  return g;
-})();
-const farBloom = (k) => {                                              // 20 triangles, smooth shaded
-  const g = new THREE.IcosahedronGeometry(1, 0), p = g.attributes.position, n = g.attributes.normal;
-  for (let i = 0; i < p.count; i++) n.setXYZ(i, p.getX(i), p.getY(i), p.getZ(i));
-  return g.scale(k, 0.8 * k, k);
-};
-const BLOOM_FAR = farBloom(1.28), BLOOM_FARTHEST = farBloom(1.6);
+const BLOOM_MID = petalBloom([[3, 0.26, 0.6, 1.25, 0, 0.1], [4, 0.6, 0.52, 0.98, 0.08, 0.5], [5, 0.95, 0.22, 0.8, 0.14, 1]], 2, 2, 1.06);   // 72 triangles
+const FAR_RINGS = [[3, 0.42, 0.55, 1.2, 0, 0.3], [5, 0.95, 0.25, 0.82, 0.1, 1]];
+const BLOOM_FAR = petalBloom(FAR_RINGS, 2, 1, 1.3);                    // 16 triangles, still petals
+const BLOOM_FARTHEST = petalBloom([[5, 0.95, 0.35, 0.85, 0, 0.85]], 2, 1, 1.75);
 const farLeaf = (k) => {                                               // 2 triangles
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.24 * k, 0.5 * k, 0, 0, k, 0, -0.24 * k, 0.5 * k, 0], 3));
@@ -234,7 +252,8 @@ const farLeaf = (k) => {                                               // 2 tria
 const LEAF_FAR = farLeaf(1.2), LEAF_FARTHEST = farLeaf(1.5);
 const DETAIL = {
   bloom: [[BLOOM_GEO, 1], [BLOOM_MID, 1], [BLOOM_FAR, 0.65], [BLOOM_FARTHEST, 0.38]],
-  small: [[BLOOM_LOW, 1], [BLOOM_LOW, 1], [BLOOM_FAR, 0.65], [BLOOM_FARTHEST, 0.38]],
+  small: [[BLOOM_MID, 1], [BLOOM_MID, 1], [BLOOM_FAR, 0.65], [BLOOM_FARTHEST, 0.38]],
+  tiny: [[BLOSSOM_GEO, 1], [BLOSSOM_GEO, 1], [BLOOM_FAR, 0.65], [BLOOM_FARTHEST, 0.38]],
   leaf: [[LEAF_GEO, 1], [LEAF_GEO, 1], [LEAF_FAR, 0.6], [LEAF_FARTHEST, 0.32]]
 };
 // Level 0 = close up … 3 = far away
@@ -1313,10 +1332,10 @@ function flowerGate(tint) {
   // the garland: thick all the way round, a little fuller at the top
   const along = [];
   for (let i = 0; i <= 46; i++) along.push(path.getPointAt(i / 46));
-  gardenCluster(g, { shape: 'ball', centers: along, radius: 0.17, count: 820, size: 0.062, mat: main, seed: 171 });
+  gardenCluster(g, { shape: 'ball', centers: along, radius: 0.15, count: 820, size: 0.08, mat: main, seed: 171 });
   const crown = [];
   for (let i = 0; i < 9; i++) { const a = 0.8 + (i / 8) * 1.54; crown.push(V3(Math.cos(a) * R, post + Math.sin(a) * R + 0.06, 0)); }
-  gardenCluster(g, { shape: 'ball', centers: crown, radius: 0.24, count: 260, size: 0.07, mat: BLOOM.pink, seed: 172 });
+  gardenCluster(g, { shape: 'ball', centers: crown, radius: 0.22, count: 260, size: 0.085, mat: BLOOM.pink, seed: 172 });
   // wisteria at the shoulders only: nothing hangs over the middle of the walkway
   const tops = [];
   for (const a of [0.5, 0.68, 0.86, 1.04]) for (const s of [-1, 1]) tops.push([s * Math.cos(a) * R, post + Math.sin(a) * R - 0.1, s * 0.06]);
@@ -1324,7 +1343,45 @@ function flowerGate(tint) {
   // flowers gathered round each foot, outside the walkway
   const feet = [];
   for (const s of [-1, 1]) for (const [x, z, y] of [[0, 0.3, 0.05], [0.05, -0.3, 0.05], [0.32, 0.12, 0.05], [0.3, -0.16, 0.05], [0.08, 0, 0.25]]) feet.push(V3(s * (R + x), y, z));
-  gardenCluster(g, { shape: 'dome', centers: feet, radius: 0.27, count: 420, size: 0.06, mat: main, seed: 174 });
+  gardenCluster(g, { shape: 'dome', centers: feet, radius: 0.27, count: 420, size: 0.07, mat: main, seed: 174 });
+  return g;
+}
+
+// Flower roof that joins two walkway arches: it follows the curve down to about 3.1 m, with flower strands
+// hanging inside. Nothing comes lower than 2.5 m, so guests on both sides still see across the aisle. 3.84 m long, the distance between two arches.
+function flowerRoof(tint) {
+  const g = new THREE.Group();
+  const R = 2.1, post = 2.1, LEN = 3.84, EDGE = 0.5;          // same curve as flowerGate; EDGE: angle where the flowers stop
+  const at = (a, z, lift = 0) => V3(Math.cos(a) * (R + lift), post + Math.sin(a) * (R + lift), z);
+  // slim rails the flowers are tied to
+  for (let i = 0; i < 5; i++) {
+    const p = at(EDGE + 0.08 + (i / 4) * (Math.PI - 2 * EDGE - 0.16), 0);
+    add(g, new THREE.CylinderGeometry(0.018, 0.018, LEN, 6), GMAT.whiteStone, p.x, p.y, 0, Math.PI / 2).castShadow = false;
+  }
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  const rows = (from, to, across, along) => {
+    const out = [];
+    for (let i = 0; i < across; i++) for (let k = 0; k < along; k++) out.push(at(from + (i / (across - 1)) * (to - from), ((k + 0.5 + (i % 2 ? 0.25 : -0.25)) / along - 0.5) * LEN));
+    return out;
+  };
+  // full along the top, looser towards both edges
+  gardenCluster(g, { shape: 'ball', centers: rows(1.08, Math.PI - 1.08, 7, 13), radius: 0.15, count: 420, size: 0.085, mat: main, seed: 181, shadows: false });
+  gardenCluster(g, { shape: 'ball', centers: [...rows(EDGE, 1.1, 4, 12), ...rows(Math.PI - 1.1, Math.PI - EDGE, 4, 12)], radius: 0.14, count: 460, size: 0.075, mat: BLOOM.pink, seed: 182, shadows: false });
+  // strands of blossom hanging inside, in three lengths: longest over the middle, short at the edges
+  const r = rng(183), strands = [[], [], []];
+  for (let i = 0; i < 9; i++) for (let k = 0; k < 7; k++) {
+    const a = EDGE + 0.08 + (i / 8) * (Math.PI - 2 * EDGE - 0.16);
+    const p = at(a + (r() - 0.5) * 0.1, ((k + 0.2 + r() * 0.6) / 7 - 0.5) * LEN, -0.08);
+    const room = p.y - 2.5;                                     // how far it may fall
+    const n = room > 1.35 ? [1, 2, 2][Math.floor(r() * 3)] : room > 1.0 ? [0, 1, 1][Math.floor(r() * 3)] : 0;
+    strands[n].push(p);
+  }
+  [0.5, 0.9, 1.25].forEach((len, n) => {
+    if (!strands[n].length) return;
+    const opt = { shape: 'plane', width: 0.1, height: len, depth: 0.12, centers: strands[n].map(p => V3(p.x, p.y - len, p.z)), low: true, shadows: false };
+    flowers(g, { ...opt, count: Math.round(strands[n].length * len * 26), size: 0.034, mat: main, accent: MAT.ivoryPetal, accentShare: 0.4, leaves: 0.35, seed: 184 + n });
+    flowers(g, { ...opt, count: Math.round(strands[n].length * len * 14), size: 0.026, mat: BLOOM.lilac, accent: BLOOM.pink, accentShare: 0.3, leaves: 0, seed: 190 + n });
+  });
   return g;
 }
 
@@ -1814,7 +1871,7 @@ const LITE = {
   matte: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62 }),
   matte2: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62, side: THREE.DoubleSide }),
   metal: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.32, metalness: 1 }),
-  petal: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }),
+  petal: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
   leaf: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.58, side: THREE.DoubleSide })
 };
 function liteGroup(m) {
@@ -1979,7 +2036,7 @@ export function fitModel(template, expectH) {
 // =============================================================================
 // THE CATALOGUE
 // kind: craft (built in code) | ph (Poly Haven real model) | glb (sample model)
-// h: expected real height (m)   hang: hangs from the ceiling   glow: gives light
+// h: expected real height (m)   hang: hangs from the ceiling   overhead: above the walkway (hidden with the hanging pieces while editing)   glow: gives light
 // =============================================================================
 const K = 'https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Assets@main/Models/';
 export const CATALOG = [
@@ -2072,6 +2129,7 @@ export const CATALOG = [
   { id: 'floralCloud', name: 'Hanging flower cloud', cat: 'garden', also: 'flowers', kind: 'craft', h: 2.4, hang: true, tint: '#f2c4cc', build: t => floralCloud(t) },
   { id: 'aisleArch', name: 'Flower tunnel arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 3.4, walkThrough: true, tint: '#f2c4cc', build: t => floralAisleArch(t) },
   { id: 'flowerGate', name: 'Walkway flower arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 4.5, walkThrough: true, tint: '#f2c4cc', build: t => flowerGate(t) },
+  { id: 'flowerRoof', name: 'Flower roof between arches', cat: 'garden', also: 'flowers', kind: 'craft', h: 4.5, walkThrough: true, noStack: true, overhead: true, tint: '#f2c4cc', build: t => flowerRoof(t) },
   { id: 'wallDrape', name: 'Wall curtain with flowers', cat: 'garden', also: 'decor', kind: 'craft', h: 5.3, noStack: true, tint: '#a9b598', build: t => wallDrape(t) },
   { id: 'aisleBed', name: 'Aisle flower bed (4 m)', cat: 'garden', also: 'flowers', kind: 'craft', h: 0.5, tint: '#f2c4cc', noStack: true, build: t => aisleBed(t) },
   { id: 'stairFlowers', name: 'Stair flower cascade', cat: 'garden', also: 'flowers', kind: 'craft', h: 1.4, tint: '#f3d9d3', noStack: true, build: t => stairFlowers(t) },
