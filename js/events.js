@@ -15,9 +15,9 @@ const TURN_BACK = Math.PI;        // faces the stage
 export const EVENTS = [
   {
     id: 'englishGarden',
-    layout: '2026-12-16-2',   // change this when the layout changes: older saved designs are then replaced by the new one
+    layout: '2026-12-16-3',   // change this when the layout changes: older saved designs are then replaced by the new one
     name: 'English Garden wedding',
-    blurb: '63 × 18 m · couple’s table in the middle · parents’ round tables · one long table each side · 136 guest seats · flower arches · food and drinks · standing area · photo corner',
+    blurb: '63 × 18 m · couple’s table in the middle · parents’ round tables · one long table each side · 136 guest seats · a tunnel of flower arches · food and drinks · standing area · photo corner',
     hall: { length: 63, width: 18 },   // the real hall (the ceiling height you set is kept)
     style: 'garden',          // stone arches instead of the gold pelamin, ivory aisle
     carpet: '#b8a283',        // champagne
@@ -49,16 +49,19 @@ export function gardenPlan(hall) {
     W, L, SL, z0, half, wall, TABLE, coupleZ, frontZ, frontEnd, backZ, dineEnd,
     bedX: half + 0.3,                                      // flower beds lining the aisle
     side: (half + 0.5 + wall - 1.0) / 2,                   // one row, centred between the flowers and the food
-    parentX: 5.7,                                          // parents' round tables, level with the couple
+    parentZ: coupleZ, parentX: 5.7,                                          // parents' round tables, level with the couple
     gapZ: frontEnd + 1.1,
-    arches: [dineEnd + 0.45, frontEnd - 0.3],              // flower arches: start of the aisle, and halfway (the gap stays open)
+    // Flower arches over the whole walkway, about 4 m apart: across the open floor, then at every table
+    // joint up to the couple. The walk-through gap has one on each side and stays open.
+    arches: [dineEnd + 11.4, dineEnd + 7.4, dineEnd + 3.4, dineEnd + 0.45, dineEnd - TABLE, dineEnd - 2 * TABLE,
+      frontEnd + 2.5, frontEnd - 0.3, frontEnd - TABLE, frontEnd - 2 * TABLE],
     food: [z0 + 12.8, z0 + 21.4],                          // buffets (clear of the side exits and pillars)
     drinks: [z0 + 15.9, z0 + 24.8],
-    standFrom: dineEnd + 1.6, standTo: dineEnd + 5.2,      // standing tables in three rows
+    standFrom: dineEnd + 1.6, standTo: dineEnd + 5.2,      // standing tables
     cartZ: dineEnd + 0.6, standBarZ: dineEnd + 3.0,
-    boothZ: L - 10.9, ootdZ: L - 5.8, checkZ: L - 5.2,     // back left
-    photoZ: L - 10.7, swingZ: L - 6.4, loungeZ: L - 9.2,   // back right
-    bookZ: L - 9.2, phoneZ: L - 5.6,
+    boothZ: L - 10.2, ootdZ: L - 4.85, checkZ: L - 5.2,     // back left
+    photoZ: L - 9.3, swingZ: L - 4.7, openZ: L - 9.2,   // back right
+    bookZ: L - 7.1, phoneZ: L - 5.6,
     gateZ: L - 2.6
   };
 }
@@ -66,14 +69,14 @@ export function gardenPlan(hall) {
 /**
  * English Garden layout, from the stage to the doors:
  *
- *   Stage        : three stone arches, bridal sofa, cake, piano; flowers tumble down the stairs
+ *   Stage        : three stone arches, bridal sofa, cake; flowers tumble down the stairs
  *   Centre front : bride & groom table (no backdrop) with a wide path round both sides to the stairs,
  *                  and a round table for each set of parents beside it
  *   Right / left : family / friends. One long table each side in two parts (30 + 30 seats),
  *                  with buffets and drinks bars along the wall
- *   Aisle        : flower beds only as far as the dining tables, and two flower arches over the walkway
+ *   Aisle        : flower beds only as far as the dining tables, and flower arches over the whole walkway
  *   Middle       : standing tables both sides on an open floor, sweet carts and drinks, festoon lights
- *   Back         : photobooth, OOTD spot, hedge wall, swing, lounge, phone and polaroid guest books
+ *   Back         : photobooth, OOTD spot, hedge wall, swing, phone and polaroid guest books
  *   Corners      : a large portable air cooler in each corner
  */
 function englishGarden(hall) {
@@ -97,9 +100,11 @@ function englishGarden(hall) {
   put('bridalSofa', 0, archZ + 2.0);
   pair('hydrangea', 1.9, archZ + 2.3);
   for (const x of [half + 1.25, half + 2.85, half + 4.45]) if (x < wall - 2.6) pair('hydrangea', x, SL - 0.6);
-  put('piano', Math.min(8.8, wall - 3.2), SL * 0.62, -0.6);
   put('cake', -Math.min(5.6, wall - 3.4), SL * 0.6, 0, 1, BLUSH);
   pair('floralCloud', Math.min(4.6, wall - 1.8), archZ + 1.4, 0, 1, BLUSH);
+
+  // flowers on the floor along the stage front, between the centre and side stairs
+  pair('aisleBed', half + 2.75, SL + 0.36, 0, 1, BLUSH);
 
   // ---- Stairs: flowers tumble down both sides, pedestals at the top and the bottom ----
   pair('stairFlowers', half + 0.42, SL + hall.stairDepth / 2, 0, 1, BLUSH);
@@ -113,6 +118,8 @@ function englishGarden(hall) {
 
   // ---- Parents: a round table for eight on each side, level with the couple ----
   if (P.parentX < wall - 2) pair('parentTable', P.parentX, P.coupleZ, 0, 1, IVORY);
+
+  if (P.parentX < wall - 2) pair('floralCloud', P.parentX, P.coupleZ, 0, 1, BLUSH);
 
   // ---- Family (right) and friends (left): one long table each side, in two parts ----
   for (const [first, n] of [[P.frontZ, 3], [P.backZ, 3]]) for (let i = 0; i < n; i++) {
@@ -128,11 +135,22 @@ function englishGarden(hall) {
   for (const z of P.food) pair('buffet', wall - 0.85, z, -Math.PI / 2, 1, IVORY);
   for (const z of P.drinks) pair('gardenBar', wall - 0.8, z, -Math.PI / 2, 1, IVORY);
 
+  // pedestals fill the corners between the food tables
+  for (const z of [P.coupleZ + 2.4, P.food[0] + 5.9, P.drinks[1] + 2.4]) pair('gardenUrn', wall - 0.75, z, 0, 1, BLUSH);
+
+  // ---- Side walls: flower-topped curtains behind the parents, food and drinks (clear of pillars and exits) ----
+  for (const z of [P.parentZ - 1.7, P.parentZ + 1.5, ...P.food, ...P.drinks, P.standBarZ - 1.1]) pair('wallDrape', wall - 0.22, z, -Math.PI / 2, 1, SOFT_SAGE);
+
+  // ---- Lights across the dining area, flowers over the open floor ----
+  for (const z of [P.frontZ + TABLE, P.backZ + TABLE]) put('festoon', 0, z);
+  for (const z of [P.standFrom + 1.8, P.openZ]) pair('floralCloud', 4.4, z, 0, 1, BLUSH);
+
   // ---- Standing area: open floor, no flowers underfoot; just drinks and snacks at the walls ----
-  // Three staggered rows (3 + 2 + 2 tables a side), about 2 m apart; the last row stays clear of the photobooth and photo wall
-  [[2.4, 4.3, 6.2], [3.35, 5.25], [2.4, 4.3]].forEach((row, i) => {
-    for (const x of row) if (x < wall - 2) pair('cocktail', x, P.standFrom + i * 1.8, 0, 1, IVORY);
-  });
+  // Loosely scattered, 14 in all: [across, metres after the first row]
+  for (const [x, dz] of [[-2.5, 0.1], [-4.3, 0], [-6.2, 0], [-3.35, 1.8], [-5.25, 1.8], [-2.53, 3.5],
+    [2.4, 0], [4.3, 0], [6.2, 0], [3.42, 1.88], [5.55, 1.8], [2.4, 3.6], [4.65, 3.77], [3.53, 5.44]]) {
+    if (Math.abs(x) < wall - 2) put('cocktail', x, P.standFrom + dz, 0, 1, IVORY);
+  }
   pair('snackCart', wall - 0.85, P.cartZ, -Math.PI / 2, 1, SOFT_SAGE);
   pair('gardenBar', wall - 0.8, P.standBarZ, -Math.PI / 2, 1, IVORY);
   put('festoon', 0, (P.standFrom + P.standTo) / 2);
@@ -145,12 +163,6 @@ function englishGarden(hall) {
   put('checkIn', -4.1, P.checkZ + 1.1, 0, 1, BLUSH);
   put('hedgeWall', wall - 0.5, P.photoZ, -Math.PI / 2);
   put('floralSwing', wall - 0.7, P.swingZ, -Math.PI / 2, 1, BLUSH);
-  const lx = 4.3, lz = P.loungeZ;
-  put('rug', lx, lz);
-  put('Sofa_01', lx - 1.35, lz, Math.PI / 2);
-  put('ArmChair_01', lx + 0.2, lz - 1.45);
-  put('ArmChair_01', lx + 0.2, lz + 1.45, Math.PI);
-  put('coffee_table_round_01', lx - 0.2, lz);
   put('phoneBook', 4.3, P.phoneZ, 0);
 
   // ---- Entrance: pedestals and the welcome sign, the doorway itself stays open ----
@@ -159,7 +171,7 @@ function englishGarden(hall) {
 
   // ---- Soft uplights wherever the wall is free ----
   const exits = L > 50 ? [Math.round(L * 0.35), Math.round(L * 0.68)] : [Math.round(L * 0.55)];
-  const taken = (x, z) => items.some(it => Math.abs(it.x - x) < 1.6 && Math.abs(it.z - z) < 2) || exits.some(e => Math.abs(e - z) < 1.4);
+  const taken = (x, z) => items.some(it => it.id !== 'wallDrape' && Math.abs(it.x - x) < 1.6 && Math.abs(it.z - z) < 2) || exits.some(e => Math.abs(e - z) < 1.4);
   for (let z = z0 + 1.2; z <= L - 4; z += 2.1) if (!taken(wall - 0.6, z) && !taken(-wall + 0.6, z)) pair('uplight', wall - 0.6, z, 0, 1, '#ffdcae');
 
   // Drop anything that would fall outside a smaller hall

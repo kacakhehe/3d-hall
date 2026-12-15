@@ -18,9 +18,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, setDetail, bake, thumbUrl,
-  loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261216d';
-import { EVENTS, gardenPlan } from './events.js?v=20261216d';
+  loadPolyHaven, loadGLB
+} from './catalog.js?v=20261216e';
+import { EVENTS, gardenPlan } from './events.js?v=20261216e';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -556,16 +556,18 @@ function rebuildHall() {
   // Walls, baseboards, crown moulding
   const baseboardMat = new THREE.MeshStandardMaterial({ color: 0x352a23, roughness: 0.65 });
   for (const side of [-1, 1]) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(0.35, H, L), wallMat);
-    w.position.set(side * (W / 2 + 0.175), H / 2, L / 2); w.receiveShadow = true; structure.add(w);
+    // One-sided walls: solid from inside, see-through from outside, so nothing blocks the view from above
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(L, H), wallMat);
+    w.rotation.y = -side * Math.PI / 2;
+    w.position.set(side * W / 2, H / 2, L / 2); w.receiveShadow = true; structure.add(w);
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, L), baseboardMat);
     base.position.set(side * (W / 2 - 0.04), 0.12, L / 2); structure.add(base);
     const crown = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, L), panelWallMat);
     crown.position.set(side * (W / 2 - 0.09), H - 0.11, L / 2); structure.add(crown);
   }
-  const endGeo = new THREE.BoxGeometry(W + 0.7, H, 0.35);
-  const back = new THREE.Mesh(endGeo, wallMat); back.position.set(0, H / 2, -0.175); structure.add(back);
-  const front = new THREE.Mesh(endGeo, wallMat); front.position.set(0, H / 2, L + 0.175); structure.add(front);
+  const endGeo = new THREE.PlaneGeometry(W, H);
+  const back = new THREE.Mesh(endGeo, wallMat); back.position.set(0, H / 2, 0); structure.add(back);
+  const front = new THREE.Mesh(endGeo, wallMat); front.position.set(0, H / 2, L); front.rotation.y = Math.PI; structure.add(front);
 
   // Entrance doors
   const doorH = Math.min(3.6, H - 0.8);
@@ -1080,17 +1082,15 @@ addEventListener('keydown', e => {
   if (walkMode) return;
   if (selected && (e.code === 'Delete' || e.code === 'Backspace')) { e.preventDefault(); doAction('remove'); }
   if (selected && e.code === 'KeyR') doAction(e.shiftKey ? 'rotL' : 'rotR');
-  // Arrow keys nudge the selected piece 10 cm (50 cm with Shift), relative to the hall
+  // Arrow keys nudge the selected piece 10 cm (50 cm with Shift), as seen on screen
   const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code];
   if (selected && nudge) {
     e.preventDefault();
     if (!e.repeat) pushHistory();
-    const st = selected.userData.st, d = e.shiftKey ? 0.5 : 0.1;
-    st.x += nudge[0] * d; st.z += nudge[1] * d;
-    clampToHall(st); settleY(selected); applyState(selected); updateSelectionVisual(); scheduleSave();
+    nudgeSelected(nudge[0], nudge[1], e.shiftKey ? 0.5 : 0.1);
   }
   if (e.code === 'KeyP') setPlanMode(!planMode);
-  if (e.code === 'Escape') { if (selected) deselect(); else setEditMode(false); closeSheet(); }
+  if (e.code === 'Escape') { if (selected) deselect(); else setEditMode(false, { back: true }); closeSheet(); }
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -1390,10 +1390,7 @@ function setPlanMode(on) {
   $('planBtn').classList.toggle('on', on);
   $('planLbl').textContent = on ? 'Exit plan' : 'Plan';
   document.body.classList.toggle('plan-mode', on);
-  controls.mouseButtons.LEFT = on ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
-  controls.touches.ONE = on ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
-  controls.enableRotate = !on;
-  controls.screenSpacePanning = true;
+  applyControls();
   if (on) {
     buildPlanOverlay();
     planGroup.visible = true;
@@ -1434,8 +1431,12 @@ function gardenViews() {
   const { L, half, wall, side } = P;
   const v = (pos, target) => ({ pos, target, cut: false });
   return {
+    ...(hallStyle === 'garden' ? {       // stand between two arches, not inside one
+      aisle: v([0, 1.65, P.arches[8] - 0.5], [0, HALL.stageHeight + 1.3, HALL.stageLength * 0.55]),
+      entrance: v([0, 1.7, L - 1.5], [0, HALL.stageHeight + 0.9, HALL.stageLength])
+    } : {}),
     coupleView: v([0, 1.45, P.coupleZ - 0.75], [0, 0.9, P.coupleZ + 12]),                 // what the couple sees
-    couple: v([0, 1.75, P.coupleZ + 7], [0, 1.5, P.coupleZ - 1.5]),
+    couple: v([0, 1.75, P.coupleZ + 6], [0, 1.5, P.coupleZ - 1.5]),
     parents: v([P.parentX - 3.1, 1.9, P.coupleZ + 3.6], [P.parentX, 0.75, P.coupleZ]),
     family: v([side - 1.8, 1.9, P.dineEnd + 1.5], [side, 0.9, P.frontZ]),
     friends: v([-side + 1.8, 1.9, P.dineEnd + 1.5], [-side, 0.9, P.frontZ]),
@@ -1444,7 +1445,7 @@ function gardenViews() {
     booth: v([-2.2, 1.65, P.boothZ - 1.2], [-wall + 1, 1.4, P.boothZ + 0.2]),
     guestBooks: v([-3.35, 1.5, P.bookZ + 1.35], [-3.4, 0.85, P.bookZ]),
     phone: v([4.3, 1.5, P.phoneZ + 1.35], [4.3, 0.85, P.phoneZ]),
-    photo: v([1.2, 1.7, P.phoneZ + 1.8], [wall - 0.5, 1.3, P.photoZ + 1.2])
+    photo: v([1.6, 1.7, P.photoZ - 2.0], [wall - 0.5, 1.4, P.photoZ + 0.1])
   };
 }
 // ---- Fly-through: a smooth camera flight through each area, at a little above head height ----
@@ -1533,6 +1534,11 @@ function flyTo(name) {
   stopTour();
   const p = preset(name);
   if (!p) return;
+  if (editMode) {                       // while editing, a view moves the map to that area instead
+    const far = p.cut;
+    editCamera({ x: far ? 0 : p.target[0], z: far ? HALL.length * 0.5 : p.target[2], dist: far ? 44 : 14, turn: 0 });
+    return;
+  }
   animState = { sp: camera.position.clone(), ep: new THREE.Vector3(...p.pos), st: controls.target.clone(), et: new THREE.Vector3(...p.target), t: reduceMotion ? 0.999 : 0 };
   toggleState.cutaway = p.cut;
   applyToggles();
@@ -1549,7 +1555,7 @@ container.addEventListener('pointerdown', e => {
   touching.add(e.pointerId);
   const c = camera.position;
   const inside = Math.abs(c.x) < HALL.width / 2 && c.z > 0 && c.z < HALL.length && c.y < HALL.height;
-  stayInside = inside && touching.size === 1 && !walkMode && !planMode;
+  stayInside = inside && touching.size === 1 && !walkMode && !planMode && !editMode;
   if (stayInside) {
     const ahead = controls.target.clone().sub(c);
     if (ahead.length() > 3) controls.target.copy(c).add(ahead.setLength(3));
@@ -1608,24 +1614,28 @@ function applyState(w) {
   w.position.set(st.x, st.y, st.z);
   w.rotation.y = st.r;
   w.scale.setScalar(st.s);
+  w.visible = !(editMode && w.userData.def.hang && !showHanging);   // hanging pieces would cover the tables from above
   w.updateMatrix();
 }
 
 // Choose how detailed each piece's flowers are, by distance (checked a few times a second)
 let lastDetailAt = 0;
-const _eye = new THREE.Vector3();
+const _eye = new THREE.Vector3(), _near = new THREE.Vector3();
 function updateDetail(now) {
   if (now - lastDetailAt < 180) return;
   lastDetailAt = now;
-  const steps = isLite() ? [0, 5, 13] : [6, 15, 34];
+  const steps = isLite() ? [0, 3, 10] : [5, 13, 32];
   camera.getWorldPosition(_eye);
   for (const w of placed) {
-    const { st, size, flowers, flames } = w.userData;
-    if (!flowers) continue;
-    const d = Math.hypot(_eye.x - st.x, _eye.y - st.y - size.y / 2, _eye.z - st.z) - Math.max(size.x, size.z) * st.s * 0.5;
-    const level = d < steps[0] ? 0 : d < steps[1] ? 1 : d < steps[2] ? 2 : 3;
+    const { st, flowers, flames } = w.userData;
+    if (!flowers?.length && !flames.length) continue;
+    const box = localBoxOf(w);         // distance to the piece itself, not its middle (arches are wide but thin)
+    if (!box) continue;
+    const d = box.distanceToPoint(_near.copy(_eye).applyMatrix4(_inv.copy(w.matrixWorld).invert())) * st.s;
+    const near = isLite() && w.userData.def.id !== 'flowerGate' ? 6 : steps[1];      // the big arches switch sooner: there are many
+    const level = d < steps[0] ? 0 : d < near ? 1 : d < steps[2] ? 2 : 3;
     const was = w.userData.detail;
-    if (level === was || (was >= 0 && Math.abs(d - steps[Math.min(level, was)]) < 0.6)) continue;   // no flicker at the border
+    if (level === was || (was >= 0 && Math.abs(d - [steps[0], near, steps[2]][Math.min(level, was)]) < 0.6)) continue;   // no flicker at the border
     w.userData.detail = level;
     setDetail(flowers, level);
     for (const f of flames) f.visible = level < 3;
@@ -1807,7 +1817,8 @@ function addPiece(def) {
   // face the guests: pieces on the stage look toward the entrance, others toward the camera
   st.r = Math.atan2(camera.position.x - st.x, camera.position.z - st.z);
   st.r = Math.round(st.r / (Math.PI / 4)) * (Math.PI / 4);
-  setEditMode(true);
+  if (def.hang) setHanging(true);
+  setEditMode(true, { x: st.x, z: st.z });
   const w = spawn(def, st);
   settleY(w); applyState(w);
   w.userData.ready.then(() => { if (!def.hang) { settleY(w); applyState(w); } if (selected === w) updateSelectionVisual(); scheduleSave(); });
@@ -1819,18 +1830,137 @@ function addPiece(def) {
 }
 
 // ---- Edit mode: pieces are locked while viewing, so nothing moves by accident ----
-let editMode = false, editHintShown = false;
-function setEditMode(on) {
+// The hall is then seen from above like a map: slide to move, pinch to zoom, twist to turn.
+let editMode = false, editHintShown = false, editTipShown = false;
+let beforeEdit = null;                  // where the camera was, so Done brings you back
+let showHanging = false;
+const LOOK = controls.maxPolarAngle, EDIT_TILT = 0.75, EDIT_MAX_TILT = 1.2;
+
+// What fingers and mouse buttons do in each mode
+function applyControls() {
+  const map = planMode || editMode, free = !planMode;
+  controls.mouseButtons.LEFT = map ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  controls.mouseButtons.RIGHT = map && free ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+  controls.touches.ONE = map ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+  controls.touches.TWO = map && free ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN;
+  controls.enableRotate = free;
+  controls.screenSpacePanning = !(editMode && free);      // slide along the floor, not up the screen
+  controls.minDistance = editMode ? 3 : 1.2;
+  controls.maxDistance = editMode && free ? 60 : 200;
+  controls.maxPolarAngle = LOOK;
+}
+function setEditMode(on, { x, z, back = false } = {}) {
   if (on === editMode) return;
   if (on && walkMode) setWalkMode(false);
   if (on) { if (touring) $('tourBtn').click(); closeSheet(); $('coach').hidden = true; }
   editMode = on;
   document.body.classList.toggle('edit-mode', on);
-  if (!on) { drag = null; deselect(); controls.enabled = !walkMode; }
+  for (const w of placed) if (w.userData.def.hang) applyState(w);
+  applyControls();
+  if (on) {
+    beforeEdit = planMode ? null : { pos: camera.position.clone(), target: controls.target.clone(), cut: toggleState.cutaway };
+    if (!planMode) {
+      const at = x == null ? floorInView() : { x, z };
+      toggleState.cutaway = true; applyToggles(); syncToggleChips();
+      const q = Math.PI / 2;            // square to the hall, so tables and walls look straight
+      editCamera({ ...at, dist: 14, tilt: EDIT_TILT, turn: Math.round(controls.getAzimuthalAngle() / q) * q });
+    }
+    if (!editTipShown) { editTipShown = true; toast('Slide to move around, pinch to zoom'); }
+  } else {
+    drag = null; deselect(); controls.enabled = !walkMode;
+    if (beforeEdit && !planMode) {
+      toggleState.cutaway = beforeEdit.cut; applyToggles(); syncToggleChips();
+      if (back) animState = { sp: camera.position.clone(), ep: beforeEdit.pos, st: controls.target.clone(), et: beforeEdit.target, t: reduceMotion ? 0.999 : 0 };
+      else { animState = null; camera.position.copy(beforeEdit.pos); controls.target.copy(beforeEdit.target); camera.lookAt(controls.target); }
+    }
+    beforeEdit = null;
+  }
   if (planMode) updatePlanLabels();
 }
+// Where a point on the screen (−1 … 1) meets the floor, or null
+const _floorRay = new THREE.Raycaster(), _floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function floorAt(nx, ny, y = 0) {
+  _floorRay.setFromCamera(new THREE.Vector2(nx, ny), camera);
+  _floorPlane.constant = -y;
+  return _floorRay.ray.intersectPlane(_floorPlane, new THREE.Vector3());
+}
+// The spot you are looking at, no more than a few steps ahead
+function floorInView() {
+  const c = camera.position, dir = camera.getWorldDirection(new THREE.Vector3());
+  const hit = floorAt(0, -0.2);
+  const p = hit && hit.distanceTo(c) < 14 ? hit : c.clone().addScaledVector(dir.setY(0).normalize(), 8);
+  return { x: THREE.MathUtils.clamp(p.x, -HALL.width / 2 + 2, HALL.width / 2 - 2), z: THREE.MathUtils.clamp(p.z, 3, HALL.length - 3) };
+}
+// Glide the map camera: any of position, distance, turn (radians) and tilt (0 = straight down)
+function editCamera({ x, z, dist, turn, tilt } = {}) {
+  const from = animState ? { p: animState.ep, t: animState.et } : { p: camera.position, t: controls.target };
+  const sph = new THREE.Spherical().setFromVector3(from.p.clone().sub(from.t));
+  const tx = x ?? from.t.x, tz = z ?? from.t.z;
+  const target = new THREE.Vector3(tx, getFloorHeightAt(tx, tz), tz);
+  sph.radius = THREE.MathUtils.clamp(dist ?? sph.radius, 3.5, 55);
+  if (turn != null) sph.theta = turn;
+  sph.phi = THREE.MathUtils.clamp(tilt ?? sph.phi, 0.03, EDIT_MAX_TILT);
+  animState = { sp: camera.position.clone(), ep: target.clone().add(new THREE.Vector3().setFromSpherical(sph)), st: controls.target.clone(), et: target, t: reduceMotion ? 0.999 : 0 };
+  wake();
+}
+// Each frame while editing: stay over the hall, and never tip down to eye level
+function keepEditCamera(dt) {
+  if (!editMode || walkMode) return;
+  if (drag?.moved) edgeScroll(dt);
+  if (animState || planMode) return;
+  controls.maxPolarAngle = Math.max(EDIT_MAX_TILT, Math.min(LOOK, controls.getPolarAngle()) - 0.03);
+  const t = controls.target, was = t.clone();
+  t.x = THREE.MathUtils.clamp(t.x, -HALL.width / 2 - 1, HALL.width / 2 + 1);
+  t.z = THREE.MathUtils.clamp(t.z, -1, HALL.length + 4);
+  camera.position.add(t.clone().sub(was));
+}
+// Holding a piece near the edge of the screen slides the hall along
+function edgeScroll(dt) {
+  const edge = 64, push = (v, lo, hi) => v < lo + edge ? -Math.min(1, (lo + edge - v) / edge) : v > hi - edge ? Math.min(1, (v - hi + edge) / edge) : 0;
+  const sx = push(drag.x, 0, innerWidth), sy = push(drag.y, 60, innerHeight - 70);
+  if (!sx && !sy) return;
+  const speed = camera.position.distanceTo(controls.target) * 0.35 * dt;
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).setY(0).normalize();
+  const ahead = new THREE.Vector3(right.z, 0, -right.x);
+  const move = right.multiplyScalar(sx * speed).addScaledVector(ahead, -sy * speed);
+  const t = controls.target;
+  move.x = THREE.MathUtils.clamp(t.x + move.x, -HALL.width / 2, HALL.width / 2) - t.x;
+  move.z = THREE.MathUtils.clamp(t.z + move.z, 0, HALL.length) - t.z;
+  t.add(move); camera.position.add(move); camera.updateMatrixWorld();
+  dragTo(drag.x, drag.y);
+}
+// Bring a piece out from behind the panel or the edge of the screen
+function bringIntoView(w) {
+  if (!editMode || walkMode) return;
+  const { st, size, def } = w.userData, y = def.hang ? st.y : st.y + size.y * st.s * 0.3;
+  if (animState) { animState.t = 1; camera.position.copy(animState.ep); controls.target.copy(animState.et); animState = null; camera.lookAt(controls.target); camera.updateMatrixWorld(); }
+  const p = new THREE.Vector3(st.x, y, st.z).project(camera);
+  const px = (p.x + 1) / 2 * innerWidth, py = (1 - p.y) / 2 * innerHeight;
+  const top = 130, bottom = innerHeight - $('selbar').offsetHeight - 110;
+  if (px > 60 && px < innerWidth - 76 && py > top + 20 && py < bottom - 40) return;
+  const at = floorAt(0, 1 - (top + bottom) / innerHeight, y);
+  if (!at) return;
+  const d = new THREE.Vector3(st.x - at.x, 0, st.z - at.z);
+  animState = { sp: camera.position.clone(), ep: camera.position.clone().add(d), st: controls.target.clone(), et: controls.target.clone().add(d), t: reduceMotion ? 0.999 : 0 };
+}
+function setHanging(on) {
+  showHanging = on;
+  $('padHang').classList.toggle('on', on);
+  for (const w of placed) if (w.userData.def.hang) applyState(w);
+  if (!on && selected?.userData.def.hang) deselect();
+}
+const mapDist = () => camera.position.distanceTo(controls.target);
+const padActions = {
+  padIn: () => editCamera({ dist: mapDist() * 0.65 }),
+  padOut: () => editCamera({ dist: mapDist() * 1.5 }),
+  padTurn: () => { const q = Math.PI / 4; editCamera({ turn: (Math.round(controls.getAzimuthalAngle() / q) + 1) * q }); },
+  padTilt: () => editCamera({ tilt: controls.getPolarAngle() > 0.4 ? 0.03 : EDIT_TILT + 0.2 }),
+  padHang: () => { setHanging(!showHanging); toast(showHanging ? 'Hanging flowers and lights shown' : 'Hanging flowers and lights hidden'); }
+};
+for (const [id, act] of Object.entries(padActions)) $(id).addEventListener('click', () => { buzz(); act(); });
+
 $('editBtn').addEventListener('click', () => { buzz(); setEditMode(true); });
-$('editDone').addEventListener('click', () => { buzz(); setEditMode(false); toast('Done. Everything is locked in place'); });
+$('editDone').addEventListener('click', () => { buzz(); setEditMode(false, { back: true }); toast('Done. Everything is locked in place'); });
 $('editUndo').addEventListener('click', undo);
 
 // ---- Selecting ----
@@ -1839,21 +1969,21 @@ function select(w) {
   closeSheet();
   const def = w.userData.def;
   $('selName').textContent = def.name;
-  $('selHint').textContent = walkMode ? 'Exit walk mode to drag it' : (def.hang ? 'Hangs from the ceiling · drag to move' : 'Drag it to move · tap the floor when done');
   $('selThumb').innerHTML = '';
   const img = cardImage(def);
   if (img) $('selThumb').appendChild(img);
   $('colourAct').hidden = !def.tint;
-  $('selColours').classList.remove('open');
-  $('colourAct').classList.remove('on');
+  openTray(tray === 'colour' && !def.tint ? 'turn' : tray);
   renderSelColours();
   $('selbar').classList.add('open');
   $('selbar').setAttribute('aria-hidden', 'false');
   setActiveTab(null);
   updateSelectionVisual();
+  bringIntoView(w);
 }
 function deselect() {
   selected = null;
+  $('turnKnob').hidden = true;
   ring.visible = false;
   $('selbar').classList.remove('open');
   $('selbar').setAttribute('aria-hidden', 'true');
@@ -1875,7 +2005,109 @@ function updateSelectionVisual() {
   const floorY = def.hang ? getFloorHeightAt(st.x, st.z) : st.y;
   ring.position.set(st.x, floorY + 0.012, st.z);
   ring.visible = true;
+  const deg = Math.round(THREE.MathUtils.euclideanModulo(THREE.MathUtils.radToDeg(st.r), 360)) % 360;
+  $('turnRange').value = deg; $('turnOut').textContent = `${deg}°`;
+  $('sizeRange').value = Math.round(st.s * 100); $('sizeOut').textContent = `${Math.round(st.s * 100)}%`;
 }
+
+// ---- Trays under the buttons: Turn, Move, Size and Colour (one open at a time) ----
+let tray = 'turn';
+function openTray(name) {
+  tray = name;
+  document.querySelectorAll('[data-tray]').forEach(t => t.classList.toggle('open', t.dataset.tray === name));
+  document.querySelectorAll('.act').forEach(b => b.classList.toggle('on', b.dataset.act === name));
+}
+// Sticks gently to every 15°, so pieces line up without effort
+function easyAngle(r) {
+  const q = Math.PI / 12, near = Math.round(r / q) * q;
+  return Math.abs(near - r) < 0.07 ? near : r;
+}
+function turnTo(r) { selected.userData.st.r = r; applyState(selected); updateSelectionVisual(); }
+function sizeTo(s) {
+  selected.userData.st.s = THREE.MathUtils.clamp(s, 0.4, 3);
+  settleY(selected); applyState(selected); updateSelectionVisual();
+}
+// A slider counts as one change for Undo, however long you slide
+function slider(id, apply) {
+  let sliding = false;
+  $(id).addEventListener('input', e => {
+    if (!selected) return;
+    if (!sliding) { sliding = true; pushHistory(); }
+    apply(+e.target.value); scheduleSave();
+  });
+  $(id).addEventListener('change', () => { sliding = false; buzz(6); });
+}
+slider('turnRange', v => turnTo(easyAngle(THREE.MathUtils.degToRad(v))));
+slider('sizeRange', v => sizeTo(Math.abs(v - 100) < 6 ? 1 : v / 100));
+
+// Move a piece a little, in the direction you see on screen (kept straight with the hall)
+function nudgeSelected(dx, dz, step) {
+  const q = Math.PI / 2, a = Math.round(controls.getAzimuthalAngle() / q) * q, c = Math.cos(a), sn = Math.sin(a);
+  const st = selected.userData.st;
+  st.x += (dx * c + dz * sn) * step; st.z += (dz * c - dx * sn) * step;
+  clampToHall(st); settleY(selected); applyState(selected); updateSelectionVisual(); scheduleSave();
+}
+document.querySelectorAll('[data-nudge]').forEach(b => {
+  const [dx, dz] = b.dataset.nudge.split(',').map(Number);
+  let timer = 0;
+  const stop = () => { clearTimeout(timer); timer = 0; };
+  b.addEventListener('pointerdown', e => {
+    if (!selected || timer) return;
+    b.setPointerCapture(e.pointerId); buzz(6); pushHistory();
+    let n = 0;
+    const go = () => {                  // a tap moves 10 cm; holding keeps going, a little faster
+      if (!selected) return stop();
+      nudgeSelected(dx, dz, n < 8 ? 0.1 : 0.2);
+      timer = setTimeout(go, n++ ? 70 : 320);
+    };
+    go();
+  });
+  b.addEventListener('click', e => { if (e.detail === 0 && selected) { pushHistory(); nudgeSelected(dx, dz, 0.1); } });   // keyboard
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, stop);
+});
+
+// ---- Turn handle: a round knob in front of the piece; drag it round to face any way ----
+const knob = $('turnKnob');
+let knobId = null, knobOff = 0;
+function knobAngle(e) {
+  const p = floorAt(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2, ring.position.y), { st } = selected.userData;
+  return p && Math.atan2(p.x - st.x, p.z - st.z);
+}
+function placeKnob() {
+  if (!selected || !editMode || walkMode || drag?.moved) { knob.hidden = true; return; }
+  const { st } = selected.userData, R = ring.scale.x + 0.25, y = ring.position.y;
+  const c = new THREE.Vector3(st.x, y, st.z).project(camera);
+  const k = new THREE.Vector3(st.x + Math.sin(st.r) * R, y, st.z + Math.cos(st.r) * R).project(camera);
+  if (c.z > 1 || k.z > 1) { knob.hidden = true; return; }
+  const cx = (c.x + 1) / 2 * innerWidth, cy = (1 - c.y) / 2 * innerHeight;
+  let dx = (k.x + 1) / 2 * innerWidth - cx, dy = (1 - k.y) / 2 * innerHeight - cy;
+  const len = Math.hypot(dx, dy) || 1;
+  dx /= len; dy /= len;
+  // never on top of a small piece, and never behind the buttons
+  const room = (v, d, lo, hi) => d > 0.001 ? (hi - v) / d : d < -0.001 ? (lo - v) / d : Infinity;
+  const far = Math.max(58, Math.min(len, room(cx, dx, 34, innerWidth - 98), room(cy, dy, 160, $('selbar').getBoundingClientRect().top - 30)));
+  dx *= far; dy *= far;
+  knob.hidden = false;
+  knob.style.transform = `translate(${Math.round(cx + dx - 24)}px, ${Math.round(cy + dy - 24)}px)`;
+}
+knob.addEventListener('pointerdown', e => {
+  if (!selected) return;
+  knobId = e.pointerId; knob.setPointerCapture(e.pointerId);
+  knobOff = selected.userData.st.r - (knobAngle(e) ?? selected.userData.st.r);      // no jump when you grab it
+  knob.dataset.deg = $('turnOut').textContent;
+  knob.classList.add('on'); pushHistory(); buzz(8);
+});
+knob.addEventListener('pointermove', e => {
+  if (e.pointerId !== knobId || !selected) return;
+  const a = knobAngle(e);
+  if (a == null) return;
+  turnTo(easyAngle(a + knobOff));
+  knob.dataset.deg = $('turnOut').textContent;
+});
+for (const ev of ['pointerup', 'pointercancel']) knob.addEventListener(ev, e => {
+  if (e.pointerId !== knobId) return;
+  knobId = null; knob.classList.remove('on'); scheduleSave(); buzz(6);
+});
 
 // ---- Editing actions ----
 function doAction(act) {
@@ -1883,22 +2115,17 @@ function doAction(act) {
   if (!w) return;
   const st = w.userData.st;
   buzz();
-  if (act === 'rotL' || act === 'rotR') {
+  if (['turn', 'move', 'size', 'colour'].includes(act)) { openTray(act); return; }
+  if (act === 'rotL' || act === 'rotR') {          // to the next 45°
     pushHistory();
-    st.r += (act === 'rotL' ? 1 : -1) * Math.PI / 12;
+    const q = Math.PI / 4, d = act === 'rotL' ? 1 : -1;
+    st.r = (d > 0 ? Math.floor(st.r / q + 0.01) + 1 : Math.ceil(st.r / q - 0.01) - 1) * q;
     applyState(w);
   } else if (act === 'bigger' || act === 'smaller') {
     const next = THREE.MathUtils.clamp(st.s * (act === 'bigger' ? 1.1 : 1 / 1.1), 0.4, 3);
     if (Math.abs(next - st.s) < 0.001) { toast(act === 'bigger' ? 'That is as big as it goes' : 'That is as small as it goes'); return; }
     pushHistory();
-    st.s = next;
-    settleY(w); applyState(w);
-    toast(`Size ${Math.round(st.s * 100)}%`);
-  } else if (act === 'colour') {
-    const open = !$('selColours').classList.contains('open');
-    $('selColours').classList.toggle('open', open);
-    $('colourAct').classList.toggle('on', open);
-    return;
+    sizeTo(next);
   } else if (act === 'copy') {
     pushHistory();
     const [nx, nz] = freeSpotNear(st.x + 1.0, st.z);
@@ -1917,7 +2144,7 @@ function doAction(act) {
   updateSelectionVisual();
   scheduleSave();
 }
-document.querySelectorAll('.act').forEach(b => b.addEventListener('click', () => doAction(b.dataset.act)));
+document.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => doAction(b.dataset.act)));
 $('selClose').addEventListener('click', () => { deselect(); buzz(); });
 
 function renderSelColours() {
@@ -1969,26 +2196,41 @@ container.addEventListener('pointerdown', e => {
   down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, hit: false };
   if (walkMode || drag || !editMode) return;
   const hit = pickPiece(e);
-  if (!hit) return;
-  down.piece = hit.w;
-  if (hit.w !== selected) return;      // dragging over other pieces just turns the view
+  down.piece = hit?.w;
+  // The chosen piece can be grabbed anywhere inside its gold ring, so small pieces are easy to catch
+  if (!selected || (hit?.w !== selected && !nearSelected(e))) return;      // anywhere else slides the hall
   down.hit = true;
   controls.enabled = false;            // keep the camera still while moving a piece
   stopTour(); animState = null;
-  const st = hit.w.userData.st;
-  drag = { w: hit.w, id: e.pointerId, planeY: hit.point.y, ox: st.x - hit.point.x, oz: st.z - hit.point.z, moved: false, before: JSON.stringify(snapshotItems()) };
+  const st = selected.userData.st, planeY = hit?.w === selected ? hit.point.y : ring.position.y;
+  const r = renderer.domElement.getBoundingClientRect();
+  const at = floorAt(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2, planeY);
+  if (!at) { controls.enabled = true; return; }
+  drag = { w: selected, id: e.pointerId, planeY, ox: st.x - at.x, oz: st.z - at.z, x: e.clientX, y: e.clientY, moved: false, before: JSON.stringify(snapshotItems()) };
   buzz(8);
 }, { capture: true });
+function nearSelected(e) {
+  const { st } = selected.userData, y = ring.position.y;
+  const p = new THREE.Vector3(st.x, y, st.z).project(camera);
+  if (Math.hypot((p.x + 1) / 2 * innerWidth - e.clientX, (1 - p.y) / 2 * innerHeight - e.clientY) < 34) return true;
+  const f = floorAt(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2, y);
+  return !!f && Math.hypot(f.x - st.x, f.z - st.z) < ring.scale.x;
+}
 
-addEventListener('pointermove', e => {
-  if (!drag || e.pointerId !== drag.id) return;
-  if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 5) return;   // a shaky tap is not a drag
+// A second finger while holding a piece: twist to turn it
+addEventListener('pointerdown', e => {
+  if (!drag || e.pointerId === drag.id || drag.twist || e.pointerType !== 'touch') return;
+  drag.twist = { id: e.pointerId, x: e.clientX, y: e.clientY, a: Math.atan2(e.clientY - drag.y, e.clientX - drag.x), r: drag.w.userData.st.r };
+});
+function twistTo() {
+  const t = drag.twist;
+  drag.w.userData.st.r = easyAngle(t.r - (Math.atan2(t.y - drag.y, t.x - drag.x) - t.a));
+  drag.moved = true;
+}
+function dragTo(x, y) {
   const r = renderer.domElement.getBoundingClientRect();
-  pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  pickRay.setFromCamera(pointer, camera);
-  const p = new THREE.Vector3();
-  if (!pickRay.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -drag.planeY), p)) return;
-  if (p.distanceTo(camera.position) > 120) return;
+  const p = floorAt(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2, drag.planeY);
+  if (!p || p.distanceTo(camera.position) > 120) return;
   const st = drag.w.userData.st;
   st.x = p.x + drag.ox; st.z = p.z + drag.oz;
   if (planMode) { st.x = Math.round(st.x / SNAP) * SNAP; st.z = Math.round(st.z / SNAP) * SNAP; }
@@ -1996,15 +2238,28 @@ addEventListener('pointermove', e => {
   settleY(drag.w);
   applyState(drag.w);
   updateSelectionVisual();
-  if (!drag.moved) {
-    drag.moved = true;
-    $('selbar').classList.add('dragging');
-  }
+}
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (e.pointerId === drag.twist?.id) { drag.twist.x = e.clientX; drag.twist.y = e.clientY; twistTo(); dragTo(drag.x, drag.y); return; }
+  if (e.pointerId !== drag.id) return;
+  if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 5) return;   // a shaky tap is not a drag
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.twist) twistTo();
+  dragTo(drag.x, drag.y);
+  if (!drag.moved) drag.moved = true;
+  document.body.classList.add('moving-piece');      // panels step aside while you move it
 });
+function endDrag() {
+  controls.enabled = !walkMode;
+  document.body.classList.remove('moving-piece');
+  drag = null;
+}
 
 addEventListener('pointerup', e => {
+  if (drag?.twist && e.pointerId === drag.twist.id) { drag.twist = null; return; }
   if (drag && e.pointerId === drag.id) {
-    controls.enabled = !walkMode;
+    if (!drag.moved && down?.piece && down.piece !== selected) { endDrag(); select(down.piece); buzz(8); down = null; return; }
     if (drag.moved) {
       undoStack.push(drag.before);
       if (undoStack.length > 40) undoStack.shift();
@@ -2012,8 +2267,7 @@ addEventListener('pointerup', e => {
       scheduleSave();
       buzz(6);
     }
-    $('selbar').classList.remove('dragging');
-    drag = null;
+    endDrag();
     return;
   }
   // A quick tap on empty space: finish editing / close panels
@@ -2033,7 +2287,7 @@ addEventListener('pointerup', e => {
   }
   down = null;
 });
-addEventListener('pointercancel', () => { if (drag) { controls.enabled = !walkMode; drag = null; } });
+addEventListener('pointercancel', () => { if (drag) endDrag(); });
 
 // ---- Lamps: share the light pool with the closest glowing pieces ----
 let lightTimer = 0;
@@ -2576,6 +2830,7 @@ function animate(now = performance.now()) {
     }
     controls.update();
     keepCameraInside();
+    keepEditCamera(dt);
   }
   if (selected || touring || animState) wake(300);
   if (!shouldDraw(now)) return;
@@ -2596,6 +2851,7 @@ function animate(now = performance.now()) {
   fitKeyShadow();
   updateDimensionLabels();
   updatePlanLabels();
+  placeKnob();
   if (quality === 'high') composer.render(); else renderer.render(scene, camera);
 }
 
@@ -2615,7 +2871,6 @@ bar.style.width = '70%';
 loadBuiltInAssets();
 if (S.items?.length && !freshLayout) loadItems(S.items);
 $('savedLine').textContent = `${placed.length} piece${placed.length === 1 ? '' : 's'} in your hall · saved on this device`;
-document.fonts?.ready.then(() => markFontsReady());
 if (params.has('stats')) window.hallStats = { renderer, scene, camera, placed };   // for measuring speed: add ?stats
 animate();
 setTimeout(() => {
