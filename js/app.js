@@ -19,8 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, setDetail, bake, thumbUrl,
   loadPolyHaven, loadGLB
-} from './catalog.js?v=20261216f';
-import { EVENTS, gardenPlan } from './events.js?v=20261216f';
+} from './catalog.js?v=20261216g';
+import { EVENTS, gardenPlan } from './events.js?v=20261216g';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1186,7 +1186,7 @@ function pickSurface(e) {
   const rc = new THREE.Raycaster();
   const r = renderer.domElement.getBoundingClientRect();
   rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  const things = [structureGroup, centerStairsGroup, sideStairsGroup, ...piecesNearRay(rc.ray, placed.filter(p => !p.userData.def.hang))].filter(g => g?.visible);
+  const things = [structureGroup, centerStairsGroup, sideStairsGroup, ...piecesNearRay(rc.ray, placed.filter(p => !isOverhead(p.userData.def)))].filter(g => g?.visible);
   return rc.intersectObjects(things, true)[0]?.point || null;
 }
 function updateFly(dt, fwd, right, lift, fast) {
@@ -1431,8 +1431,8 @@ function gardenViews() {
   const { L, half, wall, side } = P;
   const v = (pos, target) => ({ pos, target, cut: false });
   return {
-    ...(hallStyle === 'garden' ? {       // stand between two arches, not inside one
-      aisle: v([0, 1.65, P.arches.at(-2) - 0.5], [0, HALL.stageHeight + 1.3, HALL.stageLength * 0.55]),
+    ...(hallStyle === 'garden' ? {       // stand between two arches, not inside one; the flowers overhead end at 2.5 m
+      aisle: v([0, 1.65, P.arches[2] - 0.5], [0, 1.6, HALL.stageLength * 0.55]),     // level, at eye height, under the hanging flowers
       entrance: v([0, 1.7, L - 1.5], [0, HALL.stageHeight + 0.9, HALL.stageLength])
     } : {}),
     coupleView: v([0, 1.45, P.coupleZ - 0.75], [0, 0.9, P.coupleZ + 12]),                 // what the couple sees
@@ -1457,9 +1457,9 @@ function tourStops() {
     const { half, wall, side } = P;
     return [
       ['Welcome', [0, 2.2, L - 1.4], [0, 1.6, L - 14]],
-      ['Standing area', [0, 2.6, P.standTo + 1], [0, 1.2, P.standFrom - 8]],
-      ['Family table', [half - 0.4, 2.3, P.backZ + 2], [side, 0.9, P.frontZ + 2]],
-      ['Food & drinks', [side + 1.5, 2.3, P.gapZ], [wall - 0.8, 1.0, P.food[0]]],
+      ['Standing area', [0, 1.9, P.standTo + 1], [0, 1.2, P.standFrom - 8]],
+      ['Family table', [half - 0.6, 1.6, P.backZ + 2], [side, 0.9, P.frontZ + 2]],
+      ['Food & drinks', [side + 1.5, 1.7, P.gapZ], [wall - 0.8, 1.0, P.food[0]]],
       ['Bride & groom', [0.8, 2.0, P.coupleZ + 4.6], [0, 1.1, P.coupleZ]],
       ['Stage', [2.2, 3.0, P.coupleZ + 0.5], [0, SH + 1.5, SL * 0.3]],
       ['Friends’ table', [-side + 1.4, 2.8, P.frontZ - 2.5], [-side, 0.9, P.backZ]],
@@ -1614,7 +1614,7 @@ function applyState(w) {
   w.position.set(st.x, st.y, st.z);
   w.rotation.y = st.r;
   w.scale.setScalar(st.s);
-  w.visible = !(editMode && w.userData.def.hang && !showHanging);   // hanging pieces would cover the tables from above
+  w.visible = !(editMode && isOverhead(w.userData.def) && !showHanging);   // hanging pieces would cover the tables from above
   w.updateMatrix();
 }
 
@@ -1632,7 +1632,7 @@ function updateDetail(now) {
     const box = localBoxOf(w);         // distance to the piece itself, not its middle (arches are wide but thin)
     if (!box) continue;
     const d = box.distanceToPoint(_near.copy(_eye).applyMatrix4(_inv.copy(w.matrixWorld).invert())) * st.s;
-    const near = isLite() && w.userData.def.id !== 'flowerGate' ? 6 : steps[1];      // the big arches switch sooner: there are many
+    const near = !isLite() ? steps[1] : ['flowerGate', 'flowerRoof'].includes(w.userData.def.id) ? 4.5 : 6;      // the big arches switch sooner: there are many
     const level = d < steps[0] ? 0 : d < near ? 1 : d < steps[2] ? 2 : 3;
     const was = w.userData.detail;
     if (level === was || (was >= 0 && Math.abs(d - [steps[0], near, steps[2]][Math.min(level, was)]) < 0.6)) continue;   // no flicker at the border
@@ -1817,7 +1817,7 @@ function addPiece(def) {
   // face the guests: pieces on the stage look toward the entrance, others toward the camera
   st.r = Math.atan2(camera.position.x - st.x, camera.position.z - st.z);
   st.r = Math.round(st.r / (Math.PI / 4)) * (Math.PI / 4);
-  if (def.hang) setHanging(true);
+  if (isOverhead(def)) setHanging(true);
   setEditMode(true, { x: st.x, z: st.z });
   const w = spawn(def, st);
   settleY(w); applyState(w);
@@ -1855,7 +1855,7 @@ function setEditMode(on, { x, z, back = false } = {}) {
   if (on) { if (touring) $('tourBtn').click(); closeSheet(); $('coach').hidden = true; }
   editMode = on;
   document.body.classList.toggle('edit-mode', on);
-  for (const w of placed) if (w.userData.def.hang) applyState(w);
+  for (const w of placed) if (isOverhead(w.userData.def)) applyState(w);
   applyControls();
   if (on) {
     beforeEdit = planMode ? null : { pos: camera.position.clone(), target: controls.target.clone(), cut: toggleState.cutaway };
@@ -1943,11 +1943,12 @@ function bringIntoView(w) {
   const d = new THREE.Vector3(st.x - at.x, 0, st.z - at.z);
   animState = { sp: camera.position.clone(), ep: camera.position.clone().add(d), st: controls.target.clone(), et: controls.target.clone().add(d), t: reduceMotion ? 0.999 : 0 };
 }
+function isOverhead(def) { return !!(def.hang || def.overhead); }      // pieces above people's heads
 function setHanging(on) {
   showHanging = on;
   $('padHang').classList.toggle('on', on);
-  for (const w of placed) if (w.userData.def.hang) applyState(w);
-  if (!on && selected?.userData.def.hang) deselect();
+  for (const w of placed) if (isOverhead(w.userData.def)) applyState(w);
+  if (!on && selected && isOverhead(selected.userData.def)) deselect();
 }
 const mapDist = () => camera.position.distanceTo(controls.target);
 const padActions = {

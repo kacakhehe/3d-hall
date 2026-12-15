@@ -15,7 +15,7 @@ const TURN_BACK = Math.PI;        // faces the stage
 export const EVENTS = [
   {
     id: 'englishGarden',
-    layout: '2026-12-16-4',   // change this when the layout changes: older saved designs are then replaced by the new one
+    layout: '2026-12-16-5',   // change this when the layout changes: older saved designs are then replaced by the new one
     name: 'English Garden wedding',
     blurb: '63 × 18 m · couple’s table in the middle · parents’ round tables · one long table each side · 136 guest seats · a tunnel of flower arches · food and drinks · standing area · photo corner',
     hall: { length: 63, width: 18 },   // the real hall (the ceiling height you set is kept)
@@ -51,10 +51,9 @@ export function gardenPlan(hall) {
     side: (half + 0.5 + wall - 1.0) / 2,                   // one row, centred between the flowers and the food
     parentZ: coupleZ, parentX: 5.7,                                          // parents' round tables, level with the couple
     gapZ: frontEnd + 1.1,
-    // Flower arches over the walkway beside the dining tables only, about 4 m apart, up to the couple.
-    // None from the standing tables to the entrance. The walk-through gap has one on each side and stays open.
-    arches: [dineEnd + 0.45, dineEnd - TABLE, dineEnd - 2 * TABLE,
-      frontEnd + 2.5, frontEnd - 0.3, frontEnd - TABLE, frontEnd - 2 * TABLE],
+    // Seven flower arches over the walkway beside the dining tables only, evenly spaced (3.84 m), up to the couple.
+    // None from the standing tables to the entrance, and none in the walk-through gap.
+    arches: Array.from({ length: 7 }, (_, i) => dineEnd + 0.45 - (i / 6) * (dineEnd + 0.45 - (frontEnd - 2 * TABLE))),
     food: [z0 + 12.8, z0 + 21.4],                          // buffets (clear of the side exits and pillars)
     drinks: [z0 + 15.9, z0 + 24.8],
     standFrom: dineEnd + 1.6, standTo: dineEnd + 5.2,      // standing tables
@@ -130,6 +129,8 @@ function englishGarden(hall) {
   }
   pair('gardenUrn', side, P.gapZ, 0, 1, BLUSH);
   for (const z of P.arches) put('flowerGate', 0, z, 0, 1, BLUSH);
+  // flowers join the arches along the top; the sides stay open so guests can see across
+  for (let i = 1; i < P.arches.length; i++) put('flowerRoof', 0, (P.arches[i - 1] + P.arches[i]) / 2, 0, 1, BLUSH);
 
   // ---- Food and drinks along the walls beside the dining tables ----
   for (const z of P.food) pair('buffet', wall - 0.85, z, -Math.PI / 2, 1, IVORY);
