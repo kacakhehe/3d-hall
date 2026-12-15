@@ -360,6 +360,7 @@ function longTable(tint) {
   return g;
 }
 
+const DRINK = P({ color: 0xeec27a, roughness: 0.15 });
 function cocktailTable(tint) {
   const g = new THREE.Group();
   const cover = tinted(tint, { roughness: 0.7, sheen: 0.8 });
@@ -372,10 +373,17 @@ function cocktailTable(tint) {
   }
   pts.push(new THREE.Vector2(0.31, 1.1), new THREE.Vector2(0, 1.11));
   add(g, new THREE.LatheGeometry(pts, 48), cover);
-  add(g, new THREE.CylinderGeometry(0.05, 0.05, 0.13, 24), MAT.glass, 0, 1.17, 0);
-  const petal = tinted(0xf3ecdf, { roughness: 0.6 });
-  petal.userData.tint = false;
-  flowers(g, { shape: 'dome', center: new THREE.Vector3(0, 1.24, 0), radius: 0.07, count: 12, size: 0.03, mat: petal, seed: 5 });
+  // blush posy in a gold pot, a tealight and two drinks
+  add(g, new THREE.CylinderGeometry(0.06, 0.045, 0.1, 24), MAT.gold, 0, 1.16, 0);
+  flowers(g, { shape: 'dome', center: new THREE.Vector3(0, 1.26, 0), radius: 0.12, count: 34, size: 0.042, mat: BLOOM.blush, accent: MAT.ivoryPetal, accentShare: 0.4, leaves: 1, seed: 5, low: true });
+  add(g, new THREE.TorusGeometry(0.098, 0.014, 10, 36), MAT.gold, 0, 0.54, 0, Math.PI / 2);   // sash ring at the waist
+  candle(g, 0.17, 0.12, 0.035, 0.022, 1.11);
+  for (const [x, z] of [[-0.19, 0.08], [-0.1, 0.2]]) {
+    add(g, new THREE.CylinderGeometry(0.028, 0.028, 0.004, 16), MAT.glass, x, 1.113, z);
+    add(g, new THREE.CylinderGeometry(0.003, 0.003, 0.08, 6), MAT.glass, x, 1.155, z);
+    add(g, new THREE.CylinderGeometry(0.023, 0.014, 0.12, 16), MAT.glass, x, 1.25, z);
+    add(g, new THREE.CylinderGeometry(0.018, 0.012, 0.08, 14), DRINK, x, 1.237, z);
+  }
   return g;
 }
 
@@ -1433,6 +1441,240 @@ function aisleBed(tint) {
   return g;
 }
 
+
+// Flowers tumbling down beside the stage stairs: 1.2 m high at the stage (−Z), low at the floor (+Z)
+function stairFlowers(tint) {
+  const g = new THREE.Group();
+  const D = 2.2, H = 1.12;
+  const wedge = new THREE.Shape();
+  wedge.moveTo(-D / 2, 0); wedge.lineTo(D / 2, 0); wedge.lineTo(D / 2, 0.08); wedge.lineTo(-D / 2, H - 0.12); wedge.lineTo(-D / 2, 0);
+  const geo = new THREE.ExtrudeGeometry(wedge, { depth: 0.36, bevelEnabled: false });
+  geo.translate(0, 0, -0.18); geo.rotateY(-Math.PI / 2);           // shape x → piece z
+  add(g, geo, P({ color: 0x4c6344, roughness: 0.95 }));
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  const centers = [];
+  for (let i = 0; i <= 9; i++) {
+    const t = i / 9, z = -D / 2 + 0.1 + t * (D - 0.1), y = (H - 0.16) * (1 - t) + 0.1;
+    centers.push(V3(i % 2 ? 0.09 : -0.09, y, z));
+    if (y > 0.5) centers.push(V3(i % 2 ? -0.1 : 0.1, y * 0.5, z));
+  }
+  gardenCluster(g, { shape: 'dome', centers, radius: 0.24, count: 640, size: 0.062, mat: main, seed: 211, low: true });
+  flowers(g, { shape: 'dome', centers: [V3(0, H + 0.06, -0.9), V3(0, 0.82, -0.3), V3(0, 0.5, 0.35)], radius: 0.16, count: 60, size: 0.085, mat: MAT.ivoryPetal, accent: BLOOM.blush, accentShare: 0.35, leaves: 0.8, seed: 212 });
+  return g;
+}
+
+// Small round linen table used by the guest-book stations
+function roundLinen(g, R = 0.5, H = 0.75) {
+  g.add(clothDrape(R, H, MAT.linen));
+  return H + 0.006;
+}
+// Little sign in a frame, leaning back slightly on a table
+function tableSign(g, w, h, x, y, z, ry, frame, draw) {
+  const f = new THREE.Group();
+  add(f, new RoundedBoxGeometry(w + 0.035, h + 0.035, 0.016, 2, 0.006), frame, 0, h / 2 + 0.018, 0);
+  const face = signPlane(w, h, draw, { px: 1600 });
+  face.position.set(0, h / 2 + 0.018, 0.0095); f.add(face);
+  f.position.set(x, y, z); f.rotation.set(-0.14, ry, 0, 'YXZ');
+  g.add(f);
+}
+// Bud vase with a few garden stems
+function budVase(g, x, y, z, seed) {
+  add(g, new THREE.CylinderGeometry(0.035, 0.045, 0.16, 20), MAT.glass, x, y + 0.08, z);
+  for (let i = 0; i < 4; i++) add(g, new THREE.CylinderGeometry(0.002, 0.002, 0.2, 4), MAT.leaf, x + (i - 1.5) * 0.012, y + 0.13, z);
+  flowers(g, { shape: 'dome', center: V3(x, y + 0.22, z), radius: 0.075, count: 18, size: 0.034, mat: MAT.ivoryPetal, accent: BLOOM.lilac, accentShare: 0.4, leaves: 1.1, seed });
+}
+
+// Audio guest book: a sage rotary phone, guests lift the handset and leave a voice message
+function phoneGuestBook(tint) {
+  const g = new THREE.Group();
+  const y = roundLinen(g);
+  const body = tinted(tint, { roughness: 0.28, sheen: 0, clearcoat: 0.7 });
+  const ph = new THREE.Group();
+  // wedge-shaped body
+  const sh = new THREE.Shape();
+  sh.moveTo(-0.1, 0); sh.lineTo(0.12, 0); sh.lineTo(0.12, 0.035); sh.lineTo(-0.03, 0.12); sh.lineTo(-0.1, 0.12); sh.lineTo(-0.1, 0);
+  const bg = new THREE.ExtrudeGeometry(sh, { depth: 0.17, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 3 });
+  bg.translate(0, 0, -0.085); bg.rotateY(-Math.PI / 2);             // shape x → front (+Z)
+  add(ph, bg, body, 0, 0.008, 0);
+  // dial on the sloping front
+  const dial = new THREE.Group();
+  add(dial, new THREE.CylinderGeometry(0.062, 0.064, 0.008, 36), MAT.porcelain);
+  add(dial, new THREE.TorusGeometry(0.05, 0.011, 8, 36), body, 0, 0.007, 0, Math.PI / 2);
+  for (let i = 0; i < 10; i++) { const a = -0.9 + i * 0.5; add(dial, new THREE.CylinderGeometry(0.008, 0.008, 0.004, 12), MAT.blackMatte, Math.cos(a) * 0.05, 0.018, Math.sin(a) * 0.05); }
+  add(dial, new THREE.CylinderGeometry(0.024, 0.024, 0.01, 24), MAT.brushedGold, 0, 0.008, 0);
+  dial.position.set(0, 0.094, 0.05); dial.rotation.x = 0.515; ph.add(dial);
+  // handset across the top
+  add(ph, new THREE.CapsuleGeometry(0.017, 0.17, 6, 14), body, 0, 0.178, -0.06, 0, 0, Math.PI / 2);
+  for (const s of [-1, 1]) {
+    add(ph, new THREE.CylinderGeometry(0.03, 0.036, 0.04, 20), body, s * 0.1, 0.158, -0.06);
+    add(ph, new THREE.CylinderGeometry(0.01, 0.012, 0.03, 10), body, s * 0.045, 0.14, -0.06);
+  }
+  // curly cord
+  const pts = [];
+  for (let i = 0; i <= 150; i++) {
+    const t = i / 150, a = t * Math.PI * 2 * 22, b = t * Math.PI;
+    pts.push(V3(-0.12 - Math.sin(b) * 0.09 + Math.cos(a) * 0.008, 0.14 * (1 - t) * (1 - t) + 0.012 + Math.sin(a) * 0.008, -0.06 + Math.sin(b * 0.9) * 0.13));
+  }
+  add(ph, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 300, 0.0028, 5), body);
+  ph.position.set(0.1, y, 0.1); ph.rotation.y = -0.2; ph.scale.setScalar(1.15);
+  g.add(ph);
+  tableSign(g, 0.26, 0.34, -0.23, y, -0.06, 0.25, MAT.lightWood, (x, w, h, f) => {
+    x.fillStyle = '#fbf8f1'; x.fillRect(0, 0, w, h); x.fillStyle = '#4d5743';
+    x.font = `italic 600 ${h * 0.17}px ${f}, serif`; x.fillText('Hello!', w / 2, h * 0.2);
+    x.font = `600 ${h * 0.058}px ${f}, serif`;
+    ['Pick up the phone', 'and leave us a message', 'after the tone.', '', 'Hang up when you finish.'].forEach((l, i) => x.fillText(l, w / 2, h * (0.4 + i * 0.085)));
+    x.font = `italic 600 ${h * 0.056}px ${f}, serif`; x.fillText('With love, the newlyweds', w / 2, h * 0.89);
+  });
+  // small marquee heart with warm bulbs
+  const hs = new THREE.Shape();
+  hs.moveTo(0, -0.1); hs.bezierCurveTo(-0.16, 0.02, -0.1, 0.13, 0, 0.06); hs.bezierCurveTo(0.1, 0.13, 0.16, 0.02, 0, -0.1);
+  add(g, new THREE.ExtrudeGeometry(hs, { depth: 0.035, bevelEnabled: false }), GMAT.brass, 0.1, y + 0.1, -0.24);
+  for (const p of hs.getSpacedPoints(11)) add(g, new THREE.SphereGeometry(0.008, 8, 6), GMAT.bulb, 0.1 + p.x * 0.78, y + 0.1 + p.y * 0.78, -0.2).castShadow = false;
+  budVase(g, 0.34, y, -0.13, 221);
+  return g;
+}
+
+// Polaroid guest book: instant camera, open album, props and an arched sign
+function polaroidGuestBook(tint) {
+  const g = new THREE.Group();
+  const y = roundLinen(g, 0.58);
+  // open album with photos (drawn)
+  for (const s of [-1, 1]) {
+    add(g, new RoundedBoxGeometry(0.25, 0.018, 0.32, 2, 0.005), MAT.lightWood, s * 0.127 - 0.06, y + 0.009, 0.22);
+    const page = signPlane(0.235, 0.3, (x, w, h, f) => {
+      x.fillStyle = '#fbf7ee'; x.fillRect(0, 0, w, h);
+      const skin = ['#c98f74', '#e2b394'], bg = ['#71806a', '#8b7c6c', '#97a08c', '#6d7467'];
+      for (let i = 0; i < 4; i++) {
+        x.save(); x.translate(w * (0.28 + (i % 2) * 0.44), h * (0.27 + Math.floor(i / 2) * 0.45)); x.rotate((i * 37 % 5 - 2) * 0.03);
+        const a = w * 0.17;
+        x.shadowColor = 'rgba(0,0,0,0.3)'; x.shadowBlur = 8; x.fillStyle = '#fff'; x.fillRect(-a, -a * 1.1, a * 2, a * 2.5); x.shadowBlur = 0;
+        x.fillStyle = bg[(i + (s > 0 ? 2 : 0)) % 4]; x.fillRect(-a * 0.86, -a * 0.96, a * 1.72, a * 1.75);
+        for (const k of [-1, 1]) {                                     // a little couple
+          x.fillStyle = k < 0 ? '#f7f2ea' : '#2f3230'; x.beginPath(); x.ellipse(k * a * 0.3, a * 0.75, a * 0.32, a * 0.75, 0, Math.PI, 0); x.fill();
+          x.fillStyle = skin[(i + (k > 0 ? 1 : 0)) % 2]; x.beginPath(); x.arc(k * a * 0.27, -a * 0.2, a * 0.21, 0, 7); x.fill();
+        }
+        x.fillStyle = '#5b5348'; x.font = `italic 600 ${a * 0.36}px ${f}, serif`; x.fillText(['Best day!', 'Congrats', 'So happy', 'Love you'][i], 0, a * 1.1);
+        x.restore();
+      }
+    }, { px: 1700 });
+    page.position.set(s * 0.127 - 0.06, y + 0.0195, 0.22); page.rotation.x = -Math.PI / 2; g.add(page);
+  }
+  add(g, new THREE.CylinderGeometry(0.004, 0.004, 0.14, 8), MAT.gold, 0.23, y + 0.006, 0.24, Math.PI / 2, 0, 0.3);
+  // arched sign
+  const arch = new THREE.Shape();
+  arch.moveTo(-0.13, 0); arch.lineTo(-0.13, 0.25); arch.absarc(0, 0.25, 0.13, Math.PI, 0, true); arch.lineTo(0.13, 0); arch.lineTo(-0.13, 0);
+  add(g, new THREE.ExtrudeGeometry(arch, { depth: 0.008, bevelEnabled: false, curveSegments: 24 }), MAT.porcelain, -0.06, y + 0.02, -0.2);
+  add(g, new RoundedBoxGeometry(0.3, 0.03, 0.06, 2, 0.008), MAT.lightWood, -0.06, y + 0.015, -0.2);
+  const words = signPlane(0.22, 0.24, (x, w, h, f) => {
+    x.fillStyle = '#fdfcf8'; x.fillRect(0, 0, w, h); x.fillStyle = '#8a744f';
+    x.font = `600 ${h * 0.1}px ${f}, serif`; x.fillText('TAKE A PHOTO', w / 2, h * 0.16); x.fillText('SIGN OUR BOOK', w / 2, h * 0.76);
+    x.font = `italic 600 ${h * 0.2}px ${f}, serif`; x.fillText('stick it in', w / 2, h * 0.46);
+  }, { px: 1700 });
+  words.position.set(-0.06, y + 0.18, -0.19); g.add(words);
+  // instant camera
+  const cam = new THREE.Group();
+  const shell = tinted(tint, { roughness: 0.35, sheen: 0, clearcoat: 0.5 });
+  add(cam, new RoundedBoxGeometry(0.11, 0.12, 0.055, 4, 0.02), shell, 0, 0.06, 0);
+  add(cam, new THREE.CylinderGeometry(0.034, 0.037, 0.03, 28), shell, 0, 0.052, 0.038, Math.PI / 2);
+  add(cam, new THREE.CylinderGeometry(0.02, 0.02, 0.006, 24), MAT.blackGloss, 0, 0.052, 0.055, Math.PI / 2);
+  add(cam, new RoundedBoxGeometry(0.03, 0.02, 0.008, 2, 0.003), MAT.silver, 0.028, 0.1, 0.028);
+  add(cam, new RoundedBoxGeometry(0.018, 0.014, 0.008, 2, 0.003), MAT.blackGloss, -0.03, 0.1, 0.028);
+  cam.position.set(0.22, y, -0.1); cam.rotation.y = -0.3; cam.scale.setScalar(1.25); g.add(cam);
+  // heart glasses on sticks in a gold box
+  for (const z of [-0.06, 0.06]) add(g, new RoundedBoxGeometry(0.16, 0.07, 0.004, 1, 0.001), MAT.acrylic, -0.36, y + 0.037, -0.04 + z);
+  add(g, new RoundedBoxGeometry(0.165, 0.006, 0.125, 1, 0.002), GMAT.brass, -0.36, y + 0.004, -0.04);
+  const heart = new THREE.Shape();
+  heart.moveTo(0, -0.03); heart.bezierCurveTo(-0.045, 0.005, -0.03, 0.038, 0, 0.018); heart.bezierCurveTo(0.03, 0.038, 0.045, 0.005, 0, -0.03);
+  const hg = new THREE.ExtrudeGeometry(heart, { depth: 0.003, bevelEnabled: false, curveSegments: 10 });
+  [[-0.4, 0.2, MAT.blackMatte], [-0.33, 0.17, BLOOM.blush], [-0.37, 0.13, GMAT.euca]].forEach(([x, h, m], i) => {
+    for (const s of [-1, 1]) add(g, hg, m, x + s * 0.028, y + h, -0.05 + i * 0.02);
+    add(g, new THREE.CylinderGeometry(0.002, 0.002, h, 4), MAT.lightWood, x + 0.04, y + h / 2, -0.05 + i * 0.02);
+  });
+  budVase(g, 0.38, y, -0.2, 231);
+  add(g, new THREE.CylinderGeometry(0.036, 0.03, 0.05, 20), MAT.glass, 0.4, y + 0.025, 0.06); candle(g, 0.4, 0.06, 0.03, 0.022, y);
+  return g;
+}
+
+// Buffet for the dining area: 3 m linen table, brass chafing dishes, bread, fruit, plates and flowers
+function buffetTable(tint) {
+  const g = new THREE.Group();
+  const L = 3.0, W = 0.8, H = 0.85;
+  drapedTop(g, L, W, H, tinted(tint, { roughness: 0.85 }));
+  flowers(g, { shape: 'plane', width: L, height: 0.16, depth: 0.09, center: V3(0, H - 0.16, W / 2 + 0.05), count: 200, size: 0.046, mat: MAT.ivoryPetal, accent: BLOOM.blush, accentShare: 0.4, leaves: 1.4, seed: 241, low: true });
+  const foods = [0xd9a441, 0x9c4f2a, 0xf1e6c8, 0x6f8f3f];           // curry, rendang, rice, greens
+  foods.forEach((col, i) => {
+    const x = -0.82 + i * 0.5;
+    add(g, new RoundedBoxGeometry(0.42, 0.1, 0.34, 3, 0.02), MAT.silver, x, H + 0.17, 0.02);
+    for (const sx of [-1, 1]) add(g, new RoundedBoxGeometry(0.014, 0.12, 0.3, 1, 0.004), GMAT.brass, x + sx * 0.18, H + 0.06, 0.02);
+    add(g, new RoundedBoxGeometry(0.37, 0.03, 0.29, 2, 0.01), P({ color: col, roughness: 0.7, bumpMap: speckleTex, bumpScale: 4 }), x, H + 0.215, 0.02);
+    // lid rolled open behind
+    const lid = add(g, new THREE.CylinderGeometry(0.15, 0.15, 0.4, 28, 1, false, 0, Math.PI), MAT.silver, x, H + 0.26, -0.17, 0.5, 0, Math.PI / 2);
+    lid.scale.z = 0.9;
+    add(g, new THREE.CylinderGeometry(0.008, 0.008, 0.16, 8), GMAT.brass, x, H + 0.42, -0.2, 0, 0, Math.PI / 2);
+  });
+  for (let i = 0; i < 12; i++) add(g, new THREE.CylinderGeometry(0.13, 0.1, 0.01, 32), MAT.porcelain, -1.28, H + 0.02 + i * 0.011, 0.08);
+  // fruit stand
+  add(g, new THREE.CylinderGeometry(0.16, 0.15, 0.012, 32), GMAT.brass, 1.2, H + 0.16, 0.06);
+  add(g, new THREE.CylinderGeometry(0.018, 0.06, 0.15, 16), GMAT.brass, 1.2, H + 0.085, 0.06);
+  const fr = [0xb5473c, 0xe2a33b, 0x93a94f], r = rng(242);
+  for (let i = 0; i < 14; i++) { const a = r() * 6.28, q = r() * 0.11; add(g, new THREE.SphereGeometry(0.034, 14, 10), P({ color: fr[i % 3], roughness: 0.4 }), 1.2 + Math.cos(a) * q, H + 0.2 + (i > 8 ? 0.05 : 0), 0.06 + Math.sin(a) * q); }
+  gardenCluster(g, { shape: 'dome', centers: [V3(1.3, H + 0.1, -0.25), V3(-1.3, H + 0.1, -0.25)], radius: 0.15, count: 110, size: 0.045, mat: BLOOM.blush, seed: 243 });
+  return g;
+}
+
+// Snack cart for the standing area: striped canopy, macarons, cupcakes and cones
+function snackCart(tint) {
+  const g = new THREE.Group();
+  const paint = tinted(tint, { roughness: 0.5, sheen: 0, clearcoat: 0.3 });
+  add(g, new RoundedBoxGeometry(1.5, 0.5, 0.6, 3, 0.02), paint, 0, 0.66, 0);
+  add(g, new RoundedBoxGeometry(1.64, 0.04, 0.72, 2, 0.012), MAT.lightWood, 0, 0.93, 0);
+  for (const x of [-0.5, 0.5]) for (const z of [-0.33, 0.33]) {
+    add(g, new THREE.TorusGeometry(0.26, 0.018, 8, 36), GMAT.brass, x, 0.28, z);
+    for (let k = 0; k < 4; k++) add(g, new THREE.CylinderGeometry(0.007, 0.007, 0.5, 5), GMAT.brass, x, 0.28, z, 0, 0, k * Math.PI / 4);
+  }
+  for (const x of [-0.74, 0.74]) for (const z of [-0.28, 0.28]) add(g, new THREE.CylinderGeometry(0.015, 0.015, 1.2, 10), GMAT.brass, x, 1.53, z);
+  for (let i = 0; i < 10; i++) {                                      // canopy stripes
+    const m = i % 2 ? paint : MAT.linen, x = -0.765 + i * 0.17;
+    add(g, new THREE.BoxGeometry(0.17, 0.02, 0.45), m, x, 2.2, 0.2, 0.42);
+    add(g, new THREE.BoxGeometry(0.17, 0.02, 0.45), m, x, 2.2, -0.2, -0.42);
+    add(g, new THREE.BoxGeometry(0.17, 0.13, 0.012), m, x, 2.05, 0.4);
+  }
+  const board = signPlane(0.9, 0.24, (x, w, h, f) => { x.fillStyle = '#fbf7ee'; x.fillRect(0, 0, w, h); x.fillStyle = '#75623f'; x.font = `italic 600 ${h * 0.55}px ${f}, serif`; x.fillText('Sweet treats', w / 2, h * 0.52); });
+  board.position.set(0, 0.67, 0.305); g.add(board);
+  const pastel = [0xf0c7c7, 0xd5dfc3, 0xf3e6c0, 0xd9cce6].map(c => P({ color: c, roughness: 0.65 }));
+  // macaron tower
+  for (let t = 0; t < 4; t++) {
+    const R = 0.16 - t * 0.035, yy = 1.0 + t * 0.07, n = 10 - t * 2;
+    add(g, new THREE.CylinderGeometry(R + 0.02, R + 0.02, 0.008, 28), MAT.porcelain, -0.5, yy - 0.03, 0);
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283; add(g, new THREE.CylinderGeometry(0.026, 0.026, 0.026, 14), pastel[(i + t) % 4], -0.5 + Math.cos(a) * R, yy, Math.sin(a) * R); }
+  }
+  // cupcakes on a tray
+  add(g, new RoundedBoxGeometry(0.5, 0.012, 0.36, 2, 0.005), GMAT.brass, 0.03, 0.965, 0.04);
+  for (let i = 0; i < 12; i++) { const x = -0.15 + (i % 4) * 0.12, z = -0.08 + Math.floor(i / 4) * 0.12; add(g, new THREE.CylinderGeometry(0.036, 0.026, 0.045, 14), MAT.lightWood, x, 0.995, z); add(g, new THREE.ConeGeometry(0.036, 0.055, 14), pastel[i % 4], x, 1.043, z); }
+  // jars of cookies
+  for (let j = 0; j < 2; j++) { const x = 0.45 + j * 0.19; add(g, new THREE.CylinderGeometry(0.07, 0.07, 0.2, 24), MAT.glass, x, 1.06, -0.04); add(g, new THREE.CylinderGeometry(0.06, 0.06, 0.12, 20), P({ color: j ? 0xc58a4d : 0xe7cfa4, roughness: 0.9, bumpMap: speckleTex, bumpScale: 5 }), x, 1.02, -0.04); add(g, new THREE.CylinderGeometry(0.074, 0.074, 0.018, 24), GMAT.brass, x, 1.17, -0.04); }
+  flowers(g, { shape: 'dome', centers: [V3(-0.78, 2.02, 0.36), V3(0.78, 2.02, 0.36), V3(-0.7, 2.12, 0.38)], radius: 0.13, count: 90, size: 0.045, mat: BLOOM.blush, accentShare: 0.4, leaves: 0.8, seed: 251 });
+  return g;
+}
+
+// Festoon lights: three long swags of warm bulbs across the hall (hangs from the ceiling)
+function festoonLights() {
+  const g = new THREE.Group();
+  const W = 14, top = 1.0, per = 29, rows = [-2.4, 0, 2.4];
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 10, 8), GMAT.bulb, rows.length * per);
+  bulbs.userData.keep = true;
+  let k = 0;
+  for (const z of rows) {
+    const at = t => V3((t - 0.5) * W, top - 0.05 - Math.abs(Math.sin(t * Math.PI * 2)) * 0.7, z);
+    const pts = []; for (let i = 0; i <= 48; i++) pts.push(at(i / 48));
+    add(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 96, 0.008, 5), MAT.blackMatte).castShadow = false;
+    for (const t of [0, 0.5, 1]) add(g, new THREE.CylinderGeometry(0.006, 0.006, 0.08, 5), MAT.cord, (t - 0.5) * W, top - 0.02, z).castShadow = false;
+    for (let i = 0; i < per; i++) { const p = at((i + 0.5) / per); bulbs.setMatrixAt(k++, _m.makeTranslation(p.x, p.y - 0.07, p.z)); }
+  }
+  g.add(bulbs);
+  return g;
+}
+
 export function bake(root) {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -1642,6 +1884,12 @@ export const CATALOG = [
   { id: 'floralCloud', name: 'Hanging flower cloud', cat: 'garden', also: 'flowers', kind: 'craft', h: 2.4, hang: true, tint: '#f2c4cc', build: t => floralCloud(t) },
   { id: 'aisleArch', name: 'Flower tunnel arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 3.4, walkThrough: true, tint: '#f2c4cc', build: t => floralAisleArch(t) },
   { id: 'aisleBed', name: 'Aisle flower bed (4 m)', cat: 'garden', also: 'flowers', kind: 'craft', h: 0.5, tint: '#f2c4cc', noStack: true, build: t => aisleBed(t) },
+  { id: 'stairFlowers', name: 'Stair flower cascade', cat: 'garden', also: 'flowers', kind: 'craft', h: 1.4, tint: '#f3d9d3', noStack: true, build: t => stairFlowers(t) },
+  { id: 'buffet', name: 'Buffet table', cat: 'garden', also: 'tables', kind: 'craft', h: 1.35, tint: '#f3ecdf', build: t => buffetTable(t) },
+  { id: 'snackCart', name: 'Sweet treats cart', cat: 'garden', also: 'tables', kind: 'craft', h: 2.35, tint: '#a9b598', build: t => snackCart(t) },
+  { id: 'phoneBook', name: 'Phone guest book', cat: 'garden', also: 'decor', kind: 'craft', h: 1.15, tint: '#66735a', build: t => phoneGuestBook(t) },
+  { id: 'polaroidBook', name: 'Polaroid guest book', cat: 'garden', also: 'decor', kind: 'craft', h: 1.2, tint: '#cdbfe0', build: t => polaroidGuestBook(t) },
+  { id: 'festoon', name: 'Festoon lights', cat: 'garden', also: 'lighting', kind: 'craft', h: 1.0, hang: true, glow: 1, build: () => festoonLights() },
   { id: 'aircon', name: 'Portable air cooler (large)', cat: 'decor', also: 'garden', kind: 'craft', h: 1.9, tint: '#eef0f2', build: t => portableAircon(t) },
   { id: 'ootd', name: 'OOTD spot with podium & mirror', cat: 'garden', kind: 'craft', h: 3.4, tint: '#f6e3e1', build: t => ootdSpot(t) },
   { id: 'photoBooth', name: 'Floral photobooth', cat: 'garden', kind: 'craft', h: 2.8, tint: '#f2c4cc', build: t => photoBooth(t) },

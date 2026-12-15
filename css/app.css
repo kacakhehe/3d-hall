@@ -190,12 +190,12 @@ button:disabled { opacity: 0.4; cursor: default; }
   border: 1px solid var(--line);
 }
 .event-card .soft-btn { grid-column: 1 / -1; }
-.event-art { position: relative; width: 64px; height: 64px; border-radius: 16px; overflow: hidden; background: #3e5a43; }
-.event-art i { position: absolute; bottom: 0; width: 18px; height: 40px; border-radius: 9px 9px 0 0; background: #eee2cc; box-shadow: inset 0 -26px 0 -18px #3e5a43; }
+.event-art { position: relative; width: 64px; height: 64px; border-radius: 16px; overflow: hidden; background: #c3cfb4; }
+.event-art i { position: absolute; bottom: 0; width: 18px; height: 40px; border-radius: 9px 9px 0 0; background: #eee2cc; box-shadow: inset 0 -26px 0 -18px #c3cfb4; }
 .event-art i:nth-child(1) { left: 4px; height: 32px; }
 .event-art i:nth-child(2) { left: 23px; height: 46px; }
 .event-art i:nth-child(3) { left: 42px; height: 32px; }
-.event-art::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: radial-gradient(circle at 20% 0, #f2c4cc 5px, transparent 6px), radial-gradient(circle at 55% 10%, #b9a3d6 5px, transparent 6px), radial-gradient(circle at 85% 0, #f2c4cc 5px, transparent 6px), #4a2e24; }
+.event-art::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: radial-gradient(circle at 20% 0, #f2c4cc 5px, transparent 6px), radial-gradient(circle at 55% 10%, #b9a3d6 5px, transparent 6px), radial-gradient(circle at 85% 0, #f2c4cc 5px, transparent 6px), #f3ebdd; }
 .event-text small { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .event-text b { display: block; font-family: var(--serif); font-size: 19px; font-weight: 600; color: var(--accent); line-height: 1.2; }
 .event-text span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.35; }
@@ -418,3 +418,31 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .tour-caption.show { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { .tour-caption { transition: none; } }
+
+/* ---------------- Fly mode ---------------- */
+.fly-spots, .fly-lift { display: none; }
+.flying .fly-spots {
+  position: fixed; left: 0; right: 0; top: calc(70px + var(--safe-t));
+  display: flex; gap: 8px; padding: 4px 16px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x;
+}
+.fly-spots::-webkit-scrollbar { display: none; }
+#walk-hud.active.flying .fly-spots { pointer-events: auto; }
+.fly-spots .chip { flex-shrink: 0; min-height: 44px; }
+.fly-spots .chip:not(.active) { background: rgba(255, 252, 245, 0.86); color: #3a3128; }
+@media (prefers-color-scheme: dark) { .fly-spots .chip:not(.active) { background: rgba(40, 34, 28, 0.82); color: #f3e9d6; } }
+.flying .fly-lift { display: flex; flex-direction: column; gap: 10px; }
+.fly-lift .round-btn { width: 56px; height: 56px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.fly-lift .round-btn.on { background: var(--accent-2); color: #fff; }
+.flying .walk-hint, .flying #nextSpotBtn, .flying #stageStepBtn { display: none; }
+body:has(.flying) .toast { top: calc(130px + var(--safe-t)); }
+.fly-spots .chip:first-child { margin-left: auto; }
+.fly-spots .chip:last-child { margin-right: auto; }
+/* Five buttons fit beside the name on phones */
+@media (max-width: 480px) {
+  .topbar { gap: 6px; }
+  .top-actions { gap: 4px; }
+  .icon-btn { min-width: 44px; height: 44px; padding: 0 10px; }
+  .brand { height: 44px; padding: 0 12px; }
+  .brand-mark, .brand-sub { display: none; }
+  .brand-title { font-size: 18px; white-space: nowrap; }
+}
