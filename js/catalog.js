@@ -1073,6 +1073,26 @@ function gardenFeastTable(tint) {
   return g;
 }
 
+// Round table for the parents: 1.6 m across, eight seats, flowers kept low so everyone can see each other
+function parentTable(tint) {
+  const g = new THREE.Group();
+  const R = 0.8, H = 0.75, N = 8;
+  g.add(clothDrape(R, H, velvet(tint)));
+  for (let i = 0; i < N; i++) {
+    const seat = new THREE.Group();
+    placeSetting(seat, 0, R - 0.21, H);
+    const ch = crossbackChair();
+    ch.position.z = R + 0.22;
+    ch.rotation.y = Math.PI;
+    seat.add(ch);
+    seat.rotation.y = ((i + 0.5) / N) * Math.PI * 2;
+    g.add(seat);
+  }
+  gardenCluster(g, { shape: 'dome', centers: [V3(0, H + 0.03, 0), V3(0.13, H + 0.02, 0.08), V3(-0.12, H + 0.02, -0.07)], radius: 0.17, count: 110, size: 0.045, mat: BLOOM.blush, seed: 161 });
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; taper(g, Math.cos(a) * 0.36, Math.sin(a) * 0.36, H, 0.26); }
+  return g;
+}
+
 // Bride & groom (makan beradab) table: guests see the front (+Z) with its cascade of flowers
 function coupleTable(tint) {
   const g = new THREE.Group();
@@ -1239,6 +1259,35 @@ function floralAisleArch(tint) {
   return g;
 }
 
+// Grand arch across the walkway: flowers from the floor, over the top and back down, with a bed of blooms round each foot.
+// 4.2 m wide inside the frame, so the whole 3 m aisle stays clear to walk through.
+function flowerGate(tint) {
+  const g = new THREE.Group();
+  const R = 2.1, post = 1.7;
+  const pts = [V3(-R, 0, 0), V3(-R, post, 0)];
+  for (let i = 1; i < 24; i++) { const a = Math.PI - (i / 24) * Math.PI; pts.push(V3(Math.cos(a) * R, post + Math.sin(a) * R, 0)); }
+  pts.push(V3(R, post, 0), V3(R, 0, 0));
+  const path = new THREE.CurvePath();
+  for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
+  add(g, new THREE.TubeGeometry(path, 120, 0.05, 8), GMAT.whiteStone);
+  const main = tinted(tint, { roughness: 0.6, sheen: 0.8 });
+  // the garland: thick all the way round, a little fuller at the top
+  const along = [];
+  for (let i = 0; i <= 46; i++) along.push(path.getPointAt(i / 46));
+  gardenCluster(g, { shape: 'ball', centers: along, radius: 0.17, count: 900, size: 0.062, mat: main, seed: 171 });
+  const crown = [];
+  for (let i = 0; i < 9; i++) { const a = 0.8 + (i / 8) * 1.54; crown.push(V3(Math.cos(a) * R, post + Math.sin(a) * R + 0.06, 0)); }
+  gardenCluster(g, { shape: 'ball', centers: crown, radius: 0.24, count: 260, size: 0.07, mat: BLOOM.pink, seed: 172 });
+  // wisteria at the shoulders only: nothing hangs over the middle of the walkway
+  const tops = [];
+  for (const a of [0.5, 0.68, 0.86, 1.04]) for (const s of [-1, 1]) tops.push([s * Math.cos(a) * R, post + Math.sin(a) * R - 0.1, s * 0.06]);
+  wisteria(g, tops, 0.6, 173, 260);
+  // flowers gathered round each foot, outside the walkway
+  const feet = [];
+  for (const s of [-1, 1]) for (const [x, z, y] of [[0, 0.3, 0.05], [0.05, -0.3, 0.05], [0.32, 0.12, 0.05], [0.3, -0.16, 0.05], [0.08, 0, 0.25]]) feet.push(V3(s * (R + x), y, z));
+  gardenCluster(g, { shape: 'dome', centers: feet, radius: 0.27, count: 420, size: 0.06, mat: main, seed: 174 });
+  return g;
+}
 
 // ---------------------------------------------------------------------------
 // Event helpers: signs drawn on a canvas (neon or printed)
@@ -1976,12 +2025,14 @@ export const CATALOG = [
   { id: 'lampPost', name: 'Victorian lamp post', cat: 'garden', also: 'lighting', kind: 'craft', h: 3.0, tint: '#2b2b2e', glow: 1, build: t => lampPost(t) },
   { id: 'gardenTable', name: 'Garden feast table for 10', cat: 'garden', also: 'tables', kind: 'craft', h: 1.2, tint: '#4c6638', build: t => gardenFeastTable(t) },
   { id: 'coupleTable', name: 'Bride & groom table', cat: 'garden', also: 'tables', kind: 'craft', h: 1.4, tint: '#f3ecdf', build: t => coupleTable(t) },
+  { id: 'parentTable', name: 'Round family table for 8', cat: 'garden', also: 'tables', kind: 'craft', h: 1.1, tint: '#f3ecdf', build: t => parentTable(t) },
   { id: 'crossback', name: 'Crossback chair', cat: 'garden', also: 'seating', kind: 'craft', h: 0.93, build: () => crossbackChair() },
   { id: 'gardenBar', name: 'Garden drinks bar', cat: 'garden', also: 'tables', kind: 'craft', h: 1.45, tint: '#f3ecdf', build: t => gardenBar(t) },
   { id: 'hedgeWall', name: 'Hedge wall & neon sign', cat: 'garden', also: 'decor', kind: 'craft', h: 3.0, tint: '#ffe6ec', build: t => hedgeWall(t) },
   { id: 'floralSwing', name: 'Floral photo swing', cat: 'garden', also: 'decor', kind: 'craft', h: 2.95, tint: '#f2c4cc', build: t => floralSwing(t) },
   { id: 'floralCloud', name: 'Hanging flower cloud', cat: 'garden', also: 'flowers', kind: 'craft', h: 2.4, hang: true, tint: '#f2c4cc', build: t => floralCloud(t) },
   { id: 'aisleArch', name: 'Flower tunnel arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 3.4, walkThrough: true, tint: '#f2c4cc', build: t => floralAisleArch(t) },
+  { id: 'flowerGate', name: 'Walkway flower arch', cat: 'garden', also: 'flowers', kind: 'craft', h: 4.1, walkThrough: true, tint: '#f2c4cc', build: t => flowerGate(t) },
   { id: 'aisleBed', name: 'Aisle flower bed (4 m)', cat: 'garden', also: 'flowers', kind: 'craft', h: 0.5, tint: '#f2c4cc', noStack: true, build: t => aisleBed(t) },
   { id: 'stairFlowers', name: 'Stair flower cascade', cat: 'garden', also: 'flowers', kind: 'craft', h: 1.4, tint: '#f3d9d3', noStack: true, build: t => stairFlowers(t) },
   { id: 'buffet', name: 'Buffet table', cat: 'garden', also: 'tables', kind: 'craft', h: 1.35, tint: '#f3ecdf', build: t => buffetTable(t) },

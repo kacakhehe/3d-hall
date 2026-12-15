@@ -11,7 +11,7 @@
     // If version.json says a newer build is live, reload once with a fresh address (keeps any link settings).
     // Checked again whenever you come back to a page that was left open.
     (function () {
-      var BUILD = '20261216c';
+      var BUILD = '20261216d';
       function check() {
         fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
           if (!j.v || j.v === BUILD) return;
@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/app.css?v=20261216c" />
+  <link rel="stylesheet" href="css/app.css?v=20261216d" />
 </head>
 <body>
   <!-- Loading screen -->
@@ -106,8 +106,9 @@
         <div class="view-grid">
           <button class="view-card" data-view="coupleView"><span class="view-ic">♡</span><b>Couple's view</b><small>What they see</small></button>
           <button class="view-card" data-view="couple"><span class="view-ic">♛</span><b>Bride & groom</b><small>Stage behind them</small></button>
-          <button class="view-card" data-view="family"><span class="view-ic">❦</span><b>Family table</b><small>Right · 50 seats</small></button>
-          <button class="view-card" data-view="friends"><span class="view-ic">❀</span><b>Friends' table</b><small>Left · 50 seats</small></button>
+          <button class="view-card" data-view="parents"><span class="view-ic">◯</span><b>Parents’ tables</b><small>8 seats each side</small></button>
+          <button class="view-card" data-view="family"><span class="view-ic">❦</span><b>Family table</b><small>Right · 60 seats</small></button>
+          <button class="view-card" data-view="friends"><span class="view-ic">❀</span><b>Friends' table</b><small>Left · 60 seats</small></button>
           <button class="view-card" data-view="food"><span class="view-ic">◈</span><b>Food & drinks</b><small>Beside the tables</small></button>
           <button class="view-card" data-view="mingle"><span class="view-ic">♪</span><b>Standing area</b><small>Snacks & drinks</small></button>
           <button class="view-card" data-view="booth"><span class="view-ic">▣</span><b>Photobooth</b><small>Back left</small></button>
@@ -280,6 +281,6 @@
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=20261216c"></script>
+  <script type="module" src="js/app.js?v=20261216d"></script>
 </body>
 </html>

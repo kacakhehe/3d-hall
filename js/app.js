@@ -19,8 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CATALOG, CATALOG_BY_ID, CATEGORIES, SWATCHES, createContent, applyTint, setDetail, bake, thumbUrl,
   loadPolyHaven, loadGLB, markFontsReady
-} from './catalog.js?v=20261216c';
-import { EVENTS, gardenPlan } from './events.js?v=20261216c';
+} from './catalog.js?v=20261216d';
+import { EVENTS, gardenPlan } from './events.js?v=20261216d';
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -45,7 +45,7 @@ const CARPETS = [['Royal blue', '#1d4070'], ['Burgundy', '#5c1b27'], ['Emerald',
 const CURTAINS = [['Ivory', '#ffffff'], ['Blush', '#f4d2d4'], ['Champagne', '#efdcb6'], ['Sage', '#d2dec6'], ['Dusty blue', '#cfdae8'], ['Lavender', '#ddd3ee'], ['Forest', '#3e5a43']];
 
 // Is this design made on the current ready-made hall? (The mark lives inside the design itself.)
-const isCurrent = d => d?.layout === EVENTS[0].layout || ['stairFlowers', 'phoneBook'].every(id => d?.items?.some(i => i.id === id));
+const isCurrent = d => d?.layout === EVENTS[0].layout;
 
 function readSaved() {
   // A shared link (#d=...) wins over what is saved on this device
@@ -1345,6 +1345,7 @@ function buildPlanOverlay() {
     const dine = (P.frontZ + P.backZ) / 2 + 1, stand = (P.standFrom + P.standTo) / 2;
     const areas = [
       ['Stage', 0, SL * 0.5], ['Bride & groom', 0, P.coupleZ],
+      ['Parents', P.parentX, P.coupleZ - 2.6], ['Parents', -P.parentX, P.coupleZ - 2.6],
       ['Family table', P.side, dine], ['Friends\' table', -P.side, dine],
       ['Food & drinks', P.wall - 1.6, P.food[0] + 1.5], ['Food & drinks', -P.wall + 1.6, P.food[0] + 1.5],
       ['Standing area', 0, stand], ['Snacks', P.wall - 1.4, P.cartZ], ['Snacks', -P.wall + 1.4, P.cartZ],
@@ -1435,6 +1436,7 @@ function gardenViews() {
   return {
     coupleView: v([0, 1.45, P.coupleZ - 0.75], [0, 0.9, P.coupleZ + 12]),                 // what the couple sees
     couple: v([0, 1.75, P.coupleZ + 7], [0, 1.5, P.coupleZ - 1.5]),
+    parents: v([P.parentX - 3.1, 1.9, P.coupleZ + 3.6], [P.parentX, 0.75, P.coupleZ]),
     family: v([side - 1.8, 1.9, P.dineEnd + 1.5], [side, 0.9, P.frontZ]),
     friends: v([-side + 1.8, 1.9, P.dineEnd + 1.5], [-side, 0.9, P.frontZ]),
     food: v([wall - 1.9, 1.7, P.drinks[0] + 4.4], [wall - 1, 0.95, P.food[0] - 1]),
@@ -1694,7 +1696,7 @@ function spawn(def, st) {
     });
     const box = new THREE.Box3().setFromObject(content);
     w.userData.size = box.getSize(new THREE.Vector3());
-    if (!def.hang && !def.flat) {
+    if (!def.hang && !def.flat && !def.walkThrough) {   // (an arch only touches the floor at its feet)
       const blob = new THREE.Mesh(blobGeo, blobMat);
       const lb = localBoxOf(w), ls = lb.getSize(new THREE.Vector3()), lc = lb.getCenter(new THREE.Vector3());   // the piece's own footprint, before turning
       blob.scale.set(ls.x * 1.25 + 0.15, 1, ls.z * 1.25 + 0.15);
